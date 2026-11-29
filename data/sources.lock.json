@@ -1,0 +1,33 @@
+{
+  "archives": {
+    "ne_50m_admin_0_map_units.zip": {
+      "url": "https://naturalearth.s3.amazonaws.com/50m_cultural/ne_50m_admin_0_map_units.zip",
+      "version": "5.1.1",
+      "retrievedAt": "2026-11-29",
+      "sha256": "f449ec126985e5aab30aea4b439c2d9eb0c5d40bd722fc1036ad3b6477e25cdd",
+      "license": "Public domain",
+      "licenseUrl": "https://www.naturalearthdata.com/about/terms-of-use/",
+      "changes": "Zuordnung nach NE_ID, Vereinigung je Ziel, gemeinsame Vereinfachung und Quantisierung in WGS84; neutrale Flächen separat ausgewiesen. Der Vatikan-Kartenanker verwendet den Quell-Labelpunkt neben dem versetzten, überzeichneten Quellpolygon."
+    },
+    "cities15000.zip": {
+      "url": "https://download.geonames.org/export/dump/cities15000.zip",
+      "snapshot": "2026-11-29T03:43:39Z (HTTP Last-Modified)",
+      "retrievedAt": "2026-11-29",
+      "sha256": "ea63e8a89806d736f63f451359fd66556197f9fb9ecd39b8074005a9b4927d12",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "changes": "Gruppierung nach Ländercode, Sortierung nach Hauptstadt, Bevölkerung und ID, Obergrenze von 150 Orten pro Land."
+    }
+  },
+  "registryReferences": {
+    "iso": "https://www.iso.org/standard/72482.html",
+    "un": "https://www.un.org/tr/node/44724",
+    "continents": {
+      "url": "https://download.geonames.org/export/dump/countryInfo.txt",
+      "retrievedAt": "2026-11-29",
+      "sha256": "79f8f59ea01cbb40438bf1856dd6c2ff201f03f8fc72d0530b2646aaf603ef04",
+      "license": "CC BY 4.0",
+      "changes": "Kontinentcodes der 250 Zielcodes übernommen. Fokus aus GeoNames-Orten und Natural-Earth-Geometrie geprüft und bei Bedarf angepasst."
+    }
+  }
+}
