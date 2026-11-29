@@ -69,11 +69,26 @@ export function App() {
   }, [session.view])
   useEffect(() => {
     const viewport = window.visualViewport
-    const resize = () => document.documentElement.style.setProperty('--viewport-height', (viewport?.height ?? window.innerHeight) + 'px')
+    let previousHeight = 0
+    let scroll = 0
+    const resize = () => {
+      const height = viewport?.height ?? window.innerHeight
+      document.documentElement.style.setProperty('--viewport-height', height + 'px')
+      const active = document.activeElement
+      if (height < previousHeight && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
+        && active.closest('.edit-form')) {
+        cancelAnimationFrame(scroll)
+        scroll = requestAnimationFrame(() => {
+          if (document.activeElement === active) active.scrollIntoView({ block: 'nearest' })
+        })
+      }
+      previousHeight = height
+    }
     resize()
     viewport?.addEventListener('resize', resize)
     window.addEventListener('resize', resize)
     return () => {
+      cancelAnimationFrame(scroll)
       viewport?.removeEventListener('resize', resize)
       window.removeEventListener('resize', resize)
     }

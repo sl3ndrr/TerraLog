@@ -92,6 +92,10 @@ test('blendet Japans Stadtmarker aus und wieder ein und bearbeitet einzelne Besu
   await page.getByRole('button', { name: 'Stadtauswahl öffnen' }).click()
   await page.getByRole('button', { name: 'Eigenen Ort anlegen' }).click()
   await page.getByLabel('Ortsname').fill('Mein Aussichtspunkt')
+  await page.getByRole('button', { name: 'Auf Karte wählen' }).click()
+  await page.getByRole('group', { name: 'Weltkarte' }).click()
+  await expect(page.getByLabel('Breitengrad')).not.toHaveValue('')
+  await expect(page.getByLabel('Längengrad')).not.toHaveValue('')
   await page.getByLabel('Breitengrad').fill('35.689512')
   await page.getByLabel('Längengrad').fill('139.691712')
   await page.getByRole('button', { name: 'Ort speichern' }).click()
@@ -366,6 +370,7 @@ function highlighted(links: string[]): SharePayloadV1 {
 }
 
 test('lädt eine externe Vorschau erst nach Aktivierung und behält bei XFO und CSP den Direktlink', async ({ page, context, baseURL }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   const root = 'https://albums.example.test/'
   const opened: string[] = []
   await context.route(root + '**', async route => {
@@ -381,12 +386,17 @@ test('lädt eine externe Vorschau erst nach Aktivierung und behält bei XFO und 
   const load = page.getByRole('button', { name: 'Vorschau von albums.example.test laden' })
   await selection.selectOption('0')
   await expect(load).toBeVisible()
+  const mapBounds = (await page.getByRole('group', { name: 'Weltkarte' }).boundingBox())!
+  const previewBounds = (await page.getByRole('complementary', { name: 'Externe Vorschau' }).boundingBox())!
+  await expect(page.getByText('Besuch 1')).toBeVisible()
+  expect(previewBounds.x).toBeGreaterThanOrEqual(mapBounds.x + mapBounds.width - 1)
   await expect(frame).toHaveCount(0)
   expect(opened).toEqual([])
   await load.click()
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
   await expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer')
   await expect(page.frameLocator('iframe').getByRole('heading', { name: 'Kontrollierte Vorschau /embed' })).toBeVisible()
+  await expect(page.getByText('Wenn der Inhalt fehlt, kannst du den Direktlink verwenden.')).toBeVisible({ timeout: 10_000 })
   await selection.selectOption('1')
   await expect(frame).toHaveCount(0)
   await expect(page.getByText('Besuch 2')).toBeVisible()

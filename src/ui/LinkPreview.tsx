@@ -30,10 +30,11 @@ export function LinkPreview({ link }: { link: string | null }) {
   return <>
     <div className="preview-header">
       <div><h2>Linkvorschau</h2><span className="muted">{url.hostname}</span></div>
-      {blocked
-        ? <p className="blocked-message">Vorschau durch Anbieter blockiert <span aria-hidden="true">– </span><DirectLink link={link} /></p>
-        : <DirectLink link={link} />}
+      {!blocked && <DirectLink link={link} />}
     </div>
+    {blocked && <div className="provider-fallback">
+      <p className="blocked-message">Vorschau durch Anbieter blockiert <span aria-hidden="true">– </span><DirectLink link={link} /></p>
+    </div>}
     {sameOrigin && <p className="preview-empty">Dieser Link öffnet sich direkt in einem neuen Tab.</p>}
     {!blocked && !sameOrigin && state === 'idle' && <div className="preview-empty">
       <button type="button" className="primary" onClick={() => setState('active')}>Vorschau von {url.hostname} laden</button>

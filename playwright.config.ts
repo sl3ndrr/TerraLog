@@ -14,8 +14,16 @@ export default defineConfig({
     reuseExistingServer: false,
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
-    { name: 'webkit', use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+    { name: 'chromium', testMatch: '**/terralog.spec.ts', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    { name: 'firefox', testMatch: '**/terralog.spec.ts', use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    { name: 'webkit', testMatch: '**/terralog.spec.ts', use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+    {
+      name: 'smartphone-webkit', testMatch: '**/devices.spec.ts', grep: /Smartphone/,
+      use: { ...devices['iPhone 13'], viewport: { width: 390, height: 844 } },
+    },
+    {
+      name: 'tablet-chromium', testMatch: '**/devices.spec.ts', grep: /Tablet/,
+      use: { ...devices['Desktop Chrome'], hasTouch: true, isMobile: true, viewport: { width: 768, height: 1024 } },
+    },
   ],
 })

@@ -221,7 +221,9 @@ export const WorldMap = memo(function WorldMap({ world, focus, selected, visited
         <button type="button" aria-label="Verkleinern" onClick={() => control('out')}>−</button>
         <button type="button" aria-label="Weltansicht" onClick={() => control('home')}>⌂</button>
       </div>
-      <div className="map-legend" aria-hidden="true"><span /> Besucht</div>
+      <div className={'map-legend' + (sharedMarker ? ' is-shared' : '')} aria-hidden="true">
+        <span /> {sharedMarker ? 'Geteilter Ort' : 'Besucht'}
+      </div>
       {onPick && <p className="pick-hint" role="status">Wähle einen Punkt auf der Karte.</p>}
     </div>
   )

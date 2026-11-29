@@ -81,6 +81,11 @@ function OwnPlace({ country, picked, picking, onPick, onSave, onCancel }: {
     </div>
     <button type="button" className="secondary" onClick={() => onPick(!picking)} aria-pressed={picking}>Auf Karte wählen</button>
     {error && <p role="alert" className="form-error">{error}</p>}
+    {error && <details className="comparison-details">
+      <summary>Ortsentwurf kopieren</summary>
+      <textarea aria-label="Kopierbarer Ortsentwurf" value={[name, country.name, lat + ', ' + lon].join('\n')}
+        readOnly onFocus={event => event.currentTarget.select()} />
+    </details>}
     <div className="actions">
       <button className="primary" disabled={busy}>Ort speichern</button>
       <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Abbrechen</button>
