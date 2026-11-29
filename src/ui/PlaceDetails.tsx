@@ -6,8 +6,10 @@ import { journalError } from '../data/storage'
 import type { Commit } from '../data/useJournal'
 import { cityTarget, formatDate, markCity, rememberCity, removeVisit, saveVisit, tracking, updateCountry, visitsFor, visitedPlaces } from '../domain/journal'
 import type { AppStateV1, CityPackV1, Coordinates, CountryDefinition, SavedCity, Target, Visit } from '../domain/types'
-import { nameSchema, pointSchema, roundCoordinates, validatedHttps, validationMessage } from '../domain/validation'
+import { nameSchema, pointSchema, roundCoordinates, validationMessage } from '../domain/validation'
+import { DirectLink } from './LinkPreview'
 import { PlaceSearch } from './PlaceSearch'
+import type { ShareRequest } from './SharePanel'
 import { VisitEditor } from './VisitEditor'
 
 interface Props {
@@ -24,6 +26,7 @@ interface Props {
   onPick: (enabled: boolean) => void
   picked: Coordinates | undefined
   picking: boolean
+  onShare: (request: ShareRequest, trigger: HTMLElement) => void
 }
 
 function OwnPlace({ country, picked, picking, onPick, onSave, onCancel }: {
@@ -133,7 +136,7 @@ function CityPicker({ world, country, saved, onCity, onOwn }: {
 }
 
 export function PlaceDetails({ state, revision, world, country, target, city, visited, commit,
-  onCountry, onCity, onPick, picked, picking }: Props) {
+  onCountry, onCity, onPick, picked, picking, onShare }: Props) {
   const [search, setSearch] = useState(false)
   const [own, setOwn] = useState(false)
   const [editor, setEditor] = useState<Visit | 'new' | null>(null)
@@ -187,6 +190,8 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
         {explicit ? 'Markierung entfernen' : city ? 'Stadt als besucht markieren' : 'Land als besucht markieren'}
       </button>
     )}
+    {!city && <button type="button" className="text-button share-country" onClick={event =>
+      onShare({ kind: 'country-highlight' }, event.currentTarget)}>Landes-Highlight teilen</button>}
     {!city && <section className="place-section city-section">
       <label className="switch-row">
         <span><strong>Städte erfassen</strong><small>{cityVisits} {cityVisits === 1 ? 'Stadtbesuch' : 'Stadtbesuche'}</small></span>
@@ -231,8 +236,7 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
         {visits.map(visit => <li key={visit.id}>
           <strong>{formatDate(visit.date)}</strong>
           {visit.note && <p className="visit-note">{visit.note}</p>}
-          {visit.link && validatedHttps(visit.link) && <a className="visit-link" href={visit.link} target="_blank" rel="noopener noreferrer"
-            onClick={event => { if (!validatedHttps(visit.link!)) event.preventDefault() }}>Link öffnen ↗</a>}
+          {visit.link && <DirectLink link={visit.link} label="Link öffnen ↗" />}
           {editable && deletion?.id !== visit.id && <div className="actions">
             <button type="button" className="text-button" onClick={event => {
               editTrigger.current = event.currentTarget
@@ -240,6 +244,8 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
             }}>Bearbeiten</button>
             <button type="button" className="text-button" onClick={() => setDeletion({ id: visit.id, revision })}>Löschen</button>
           </div>}
+          <button type="button" className="text-button" onClick={event =>
+            onShare({ kind: 'visit', visit }, event.currentTarget)}>Besuch teilen</button>
           {deletion?.id === visit.id && <div className="inline-notice">
             <p>Diesen Besuch löschen?</p>
             <div className="actions">

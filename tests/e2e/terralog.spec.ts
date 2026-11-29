@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import type { SharePayloadV1 } from '../../src/domain/types'
+import { createValidation } from '../../src/domain/validation'
+import { encodeShare } from '../../src/share/codec'
 
 async function land(page: Page, name: string) {
   const search = page.getByRole('combobox', { name: 'Land oder Gebiet suchen' })
@@ -18,10 +22,10 @@ async function city(page: Page, name: string) {
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
 }
 
-async function addVisit(page: Page, note: string, link?: string) {
+async function addVisit(page: Page, note: string, link?: string, day = '29') {
   await page.getByRole('button', { name: 'Besuch hinzufügen' }).click()
   const form = page.getByRole('form', { name: 'Neuer Besuch' })
-  await form.getByLabel('Tag', { exact: true }).fill('29')
+  await form.getByLabel('Tag', { exact: true }).fill(day)
   await form.getByLabel('Monat', { exact: true }).fill('2')
   await form.getByLabel('Jahr', { exact: true }).fill('2024')
   await form.getByLabel('Notiz', { exact: true }).fill(note)
@@ -155,4 +159,310 @@ test('öffnet dasselbe Landesdetail mit Maus, Suche und Touch und transformiert 
   } finally {
     await touch.close()
   }
+})
+
+async function exportBackup(page: Page) {
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Backup exportieren' }).click()
+  const result = await download
+  const path = await result.path()
+  return { name: result.suggestedFilename(), mimeType: 'application/json', buffer: await readFile(path!) }
+}
+
+test('stellt ein vollständiges Backup in einem leeren Profil wieder her', async ({ page, browser }) => {
+  await page.goto('./')
+  await land(page, 'Japan')
+  const mode = page.getByRole('switch', { name: 'Städte erfassen' })
+  await mode.click()
+  await expect(mode).toBeChecked()
+  await page.getByRole('button', { name: 'Stadtauswahl öffnen' }).click()
+  await page.getByRole('button', { name: 'Eigenen Ort anlegen' }).click()
+  await page.getByLabel('Ortsname').fill('Waldhütte')
+  await page.getByLabel('Breitengrad').fill('35.7')
+  await page.getByLabel('Längengrad').fill('139.8')
+  await page.getByRole('button', { name: 'Ort speichern' }).click()
+  await addVisit(page, 'Ein Besuch für die Wiederherstellung')
+  await page.getByRole('button', { name: '← Japan' }).click()
+  await mode.click()
+  await expect(mode).not.toBeChecked()
+  await page.getByLabel('Farbschema').selectOption('dark')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.getByRole('button', { name: 'Backup', exact: true }).click()
+  const exported = await exportBackup(page)
+  expect(exported.name).toMatch(/^terralog-backup-\d{4}-\d{2}-\d{2}\.json$/)
+
+  const restoredContext = await browser.newContext()
+  try {
+    const restored = await restoredContext.newPage()
+    await restored.goto(page.url())
+    await expect(restored.getByTestId('world-count')).toHaveText('0 / 195')
+    await restored.getByRole('button', { name: 'Backup', exact: true }).click()
+    const file = restored.getByLabel('JSON-Backup auswählen')
+    await file.setInputFiles(exported)
+    await expect(restored.getByRole('table', { name: 'Importvorschau' })).toBeVisible()
+    await restored.getByRole('button', { name: 'Import abbrechen' }).click()
+    const unchanged = JSON.parse((await exportBackup(restored)).buffer.toString())
+    expect(unchanged.state.visits).toEqual([])
+    await file.setInputFiles(exported)
+    await restored.getByRole('radio', { name: 'Überschreiben' }).check()
+    const overwrite = restored.getByRole('button', { name: 'Jetzt überschreiben' })
+    await expect(overwrite).toBeDisabled()
+    await restored.getByRole('checkbox', { name: 'Vorhandenes Reisebuch durch die Datei ersetzen' }).check()
+    await overwrite.click()
+    await expect(restored.getByText('Datensicherung übernommen.')).toBeVisible()
+    for (let i = 0; i < 2; i++) {
+      await file.setInputFiles(exported)
+      await restored.getByRole('button', { name: 'Zusammenführen', exact: true }).click()
+      await expect(restored.getByText('Datensicherung übernommen.')).toBeVisible()
+    }
+    const roundtrip = JSON.parse((await exportBackup(restored)).buffer.toString())
+    expect(roundtrip.state).toEqual(JSON.parse(exported.buffer.toString()).state)
+    await restored.getByRole('button', { name: 'Dialog schließen' }).click()
+    await land(restored, 'Japan')
+    await expect(restored.getByRole('switch', { name: 'Städte erfassen' })).not.toBeChecked()
+    await expect(restored.locator('.city-marker')).toHaveCount(0)
+    await expect(restored.getByText('1 Stadtbesuch')).toBeVisible()
+    await expect(restored.getByTestId('world-count')).toHaveText('1 / 195')
+    await restored.getByRole('switch', { name: 'Städte erfassen' }).click()
+    await restored.getByRole('complementary', { name: 'Ortsdetail' }).getByRole('button', { name: /Waldhütte/ }).click()
+    await expect(restored.getByText('Ein Besuch für die Wiederherstellung')).toBeVisible()
+  } finally { await restoredContext.close() }
+})
+
+test('öffnet einen geteilten Stadtbesuch in einem zweiten Profil samt Direktlink für Google Fotos', async ({ page, browser }) => {
+  const album = 'https://photos.app.goo.gl/terralog-test'
+  await page.goto('./')
+  await land(page, 'Japan')
+  await page.getByRole('switch', { name: 'Städte erfassen' }).click()
+  await city(page, 'Tokyo')
+  await addVisit(page, 'Frühling in Tokyo 🌸\nAm Fluss', album)
+  await page.getByRole('button', { name: 'Besuch teilen' }).click()
+  const url = await page.getByRole('link', { name: 'Geteilte Ansicht' }).getAttribute('href')
+  expect(url).toMatch(/\/TerraLog\/#share=1\./)
+
+  const second = await browser.newContext()
+  try {
+    let provider = 0
+    let referrer: string | undefined
+    await second.route(album, async route => {
+      provider++
+      referrer = route.request().headers().referer
+      await route.fulfill({ body: '<h1>Kontrolliertes Album</h1>', contentType: 'text/html' })
+    })
+    const guest = await second.newPage()
+    const requests: string[] = []
+    guest.on('request', request => requests.push(request.url()))
+    await guest.goto(url!)
+    await guest.reload()
+    await expect(guest.getByRole('heading', { name: 'Tokyo' })).toBeVisible()
+    await expect(guest.getByRole('img', { name: 'Tokyo' })).toBeVisible()
+    await expect(guest.getByText('29.02.2024')).toBeVisible()
+    await expect(guest.locator('.shared-note .visit-note')).toHaveText('Frühling in Tokyo 🌸 Am Fluss')
+    await expect(guest.getByText('Vorschau durch Anbieter blockiert')).toBeVisible()
+    await expect(guest.locator('iframe')).toHaveCount(0)
+    expect(provider).toBe(0)
+    expect(requests.every(address => address.startsWith('http://127.0.0.1:4173/TerraLog/') && !address.includes('/cities/'))).toBe(true)
+    const databases = await guest.evaluate(async () => typeof indexedDB.databases === 'function'
+      ? (await indexedDB.databases()).map(db => db.name) : [])
+    expect(databases).not.toContain('TerraLog:journal')
+    const direct = guest.getByRole('link', { name: 'Direkt in neuem Tab öffnen' })
+    await expect(direct).toHaveAttribute('href', album)
+    const popup = second.waitForEvent('page')
+    await direct.click()
+    const opened = await popup
+    await expect(opened).toHaveURL(album)
+    await expect(opened.getByRole('heading', { name: 'Kontrolliertes Album' })).toBeVisible()
+    expect(await opened.evaluate(() => window.opener)).toBeNull()
+    expect(provider).toBe(1)
+    expect(referrer).toBeUndefined()
+  } finally { await second.close() }
+})
+
+test('stellt nach der geteilten Ansicht Auswahl, Kamera und Fokus wieder her und folgt der Browserhistorie', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('./')
+  const journal = page.url()
+  await land(page, 'Deutschland')
+  await addVisit(page, 'Die Notiz bleibt im Reisebuch')
+  const opener = page.getByRole('button', { name: 'Besuch teilen' })
+  const transform = await page.getByTestId('map-camera').getAttribute('transform')
+  await opener.click()
+  await page.getByRole('checkbox', { name: 'Notiz einbeziehen' }).uncheck()
+  await page.getByRole('link', { name: 'Geteilte Ansicht' }).click()
+  const shared = page.url()
+  expect(shared).toContain('#share=1.')
+  await expect(page.getByRole('heading', { name: 'Deutschland' })).toBeVisible()
+  await expect(page.getByText('Die Notiz bleibt im Reisebuch')).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(journal)
+  await expect(opener).toBeFocused()
+  await expect(page.getByTestId('map-camera')).toHaveAttribute('transform', transform!)
+  await expect(page.getByText('Die Notiz bleibt im Reisebuch')).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(shared)
+  await expect(page.getByText('Geteilte Ansicht')).toBeVisible()
+  await page.goForward()
+  await expect(page).toHaveURL(journal)
+  await expect(opener).toBeVisible()
+})
+
+test('teilt ein Land ohne Besuche und wechselt zwischen drei Highlight-Orten bei gesperrtem Speicher', async ({ page, browser }) => {
+  await page.goto('./')
+  await land(page, 'Japan')
+  await page.getByRole('button', { name: 'Landes-Highlight teilen' }).click()
+  const emptyUrl = await page.getByRole('link', { name: 'Geteilte Ansicht' }).getAttribute('href')
+  await page.getByRole('button', { name: 'Dialog schließen' }).click()
+  await page.getByRole('switch', { name: 'Städte erfassen' }).click()
+  await page.getByRole('button', { name: 'Stadtauswahl öffnen' }).click()
+  await page.getByRole('button', { name: 'Eigenen Ort anlegen' }).click()
+  await page.getByLabel('Ortsname').fill('Geheime Hütte')
+  await page.getByLabel('Breitengrad').fill('34.66')
+  await page.getByLabel('Längengrad').fill('135.35')
+  await page.getByRole('button', { name: 'Ort speichern' }).click()
+  await addVisit(page, 'Hütte im Regen', undefined, '26')
+  await addVisit(page, 'Hütte in der Sonne', undefined, '27')
+  await page.getByRole('button', { name: '← Japan' }).click()
+  await addVisit(page, 'Landesnotiz', undefined, '28')
+  await page.getByRole('button', { name: 'Landes-Highlight teilen' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Landes-Highlight teilen' })
+  for (const name of ['Japan · 28.02.2024', 'Geheime Hütte · 27.02.2024', 'Geheime Hütte · 26.02.2024']) {
+    await dialog.getByRole('checkbox', { name, exact: true }).check()
+  }
+  const highlightUrl = await dialog.getByRole('link', { name: 'Geteilte Ansicht' }).getAttribute('href')
+  const guest = await browser.newContext()
+  try {
+    await guest.addInitScript(() => {
+      Object.defineProperty(window, 'indexedDB', { get() { throw new DOMException('Test blockiert IndexedDB', 'SecurityError') } })
+    })
+    const recipient = await guest.newPage()
+    const requests: string[] = []
+    recipient.on('request', request => requests.push(request.url()))
+    await recipient.goto(emptyUrl!)
+    await expect(recipient.getByRole('heading', { name: 'Japan', exact: true })).toBeVisible()
+    await expect(recipient.getByLabel('Geteilter Ort')).toHaveCount(0)
+    await recipient.goto(highlightUrl!)
+    await expect(recipient.getByRole('img', { name: 'Japan', exact: true })).toBeVisible()
+    const selection = recipient.getByLabel('Geteilter Ort')
+    await selection.selectOption('0')
+    await expect(recipient.getByText('Landesnotiz')).toBeVisible()
+    await selection.selectOption('1')
+    await expect(recipient.getByRole('img', { name: 'Geheime Hütte' })).toBeVisible()
+    await expect(recipient.getByText('Hütte in der Sonne')).toBeVisible()
+    await selection.selectOption('2')
+    await expect(recipient.getByText('Hütte im Regen')).toBeVisible()
+    expect(requests.filter(address => address.includes('/cities/'))).toEqual([])
+  } finally { await guest.close() }
+})
+
+const sampleCountry = { kind: 'country' as const, countryId: 'DE', name: 'Deutschland', point: { lon: 10, lat: 51 } }
+const shareValidation = createValidation(new Set(['DE']))
+function highlighted(links: string[]): SharePayloadV1 {
+  return {
+    version: 1, kind: 'country-highlight', country: sampleCountry,
+    visits: links.map((link, index) => ({
+      place: sampleCountry, date: { precision: 'year', year: 2024 - index }, note: 'Besuch ' + (index + 1), link,
+    })),
+  }
+}
+
+test('lädt eine externe Vorschau erst nach Aktivierung und behält bei XFO und CSP den Direktlink', async ({ page, context, baseURL }) => {
+  const root = 'https://albums.example.test/'
+  const opened: string[] = []
+  await context.route(root + '**', async route => {
+    const path = new URL(route.request().url()).pathname
+    opened.push(path)
+    const headers: Record<string, string> = path === '/xfo' ? { 'X-Frame-Options': 'DENY' }
+      : path === '/csp' ? { 'Content-Security-Policy': "frame-ancestors 'none'" } : {}
+    await route.fulfill({ contentType: 'text/html', headers, body: '<h1>Kontrollierte Vorschau ' + path + '</h1>' })
+  })
+  await page.goto(await encodeShare(highlighted(['embed', 'xfo', 'csp'].map(name => root + name)), new URL(baseURL!), shareValidation))
+  const selection = page.getByLabel('Geteilter Ort')
+  const frame = page.locator('iframe[title="Vorschau von albums.example.test"]')
+  const load = page.getByRole('button', { name: 'Vorschau von albums.example.test laden' })
+  await selection.selectOption('0')
+  await expect(load).toBeVisible()
+  await expect(frame).toHaveCount(0)
+  expect(opened).toEqual([])
+  await load.click()
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+  await expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer')
+  await expect(page.frameLocator('iframe').getByRole('heading', { name: 'Kontrollierte Vorschau /embed' })).toBeVisible()
+  await selection.selectOption('1')
+  await expect(frame).toHaveCount(0)
+  await expect(page.getByText('Besuch 2')).toBeVisible()
+  for (const [index, path] of [['1', '/xfo'], ['2', '/csp']]) {
+    await selection.selectOption(index)
+    await load.click()
+    await expect.poll(() => opened.includes(path)).toBe(true)
+    await expect(frame).toHaveAttribute('src', root + path.slice(1))
+    const direct = page.getByRole('link', { name: 'Direkt in neuem Tab öffnen' })
+    await expect(direct).toHaveAttribute('href', root + path.slice(1))
+    await page.getByRole('button', { name: 'Vorschau fehlt?' }).click()
+    await expect(frame).toHaveCount(0)
+    const popup = context.waitForEvent('page')
+    await direct.click()
+    const openedTab = await popup
+    await expect(openedTab.getByRole('heading', { name: 'Kontrollierte Vorschau ' + path })).toBeVisible()
+    await openedTab.close()
+  }
+})
+
+test('behandelt Google-Fotos-Varianten ohne Anbieterabruf und öffnet defekte Freigaben mit Rückkehraktion', async ({ page, context, baseURL }) => {
+  const links = ['https://photos.google.com/share/test', 'https://photos.app.goo.gl/test', 'https://goo.gl/photos/test']
+  let providers = 0
+  for (const link of links) await context.route(link, route => { providers++; return route.abort() })
+  await page.goto(await encodeShare(highlighted(links), new URL(baseURL!), shareValidation))
+  const selection = page.getByLabel('Geteilter Ort')
+  for (let index = 0; index < links.length; index++) {
+    await selection.selectOption(String(index))
+    await expect(page.getByText('Vorschau durch Anbieter blockiert')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Direkt in neuem Tab öffnen' })).toHaveAttribute('href', links[index])
+    await expect(page.locator('iframe')).toHaveCount(0)
+  }
+  expect(providers).toBe(0)
+  await page.goto(baseURL! + '#share=9.AAAA')
+  await expect(page.getByRole('heading', { name: 'Dieser Reiselink kann nicht geöffnet werden' })).toBeVisible()
+  await page.getByRole('button', { name: 'Eigene Karte' }).click()
+  await expect(page).toHaveURL(baseURL!)
+  await expect(page.getByRole('combobox', { name: 'Land oder Gebiet suchen' })).toBeVisible()
+})
+
+test('verlangt nach einer parallelen Änderung einen neuen Importvergleich und eine erneute Bestätigung', async ({ page, context }) => {
+  await page.goto('./')
+  await land(page, 'Deutschland')
+  await page.getByRole('button', { name: 'Backup', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Datensicherung' })
+  const file = await exportBackup(page)
+  await dialog.getByLabel('JSON-Backup auswählen').setInputFiles(file)
+  await dialog.getByRole('radio', { name: 'Überschreiben' }).check()
+  const confirmation = dialog.getByRole('checkbox', { name: 'Vorhandenes Reisebuch durch die Datei ersetzen' })
+  await confirmation.check()
+  const other = await context.newPage()
+  await other.goto(page.url())
+  await land(other, 'Frankreich')
+  await other.getByRole('button', { name: 'Land als besucht markieren' }).click()
+  await expect(other.getByTestId('world-count')).toHaveText('1 / 195')
+  await page.bringToFront()
+  await expect(dialog.getByRole('button', { name: 'Jetzt überschreiben' })).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Neu vergleichen' }).click()
+  await expect(confirmation).not.toBeChecked()
+  await dialog.getByRole('button', { name: 'Import abbrechen' }).click()
+  const saved = JSON.parse((await exportBackup(page)).buffer.toString())
+  expect(saved.state.countries[0]).toMatchObject({ countryId: 'FR', marked: true })
+})
+
+test('zeigt bei blockierter Zwischenablage einen markierten, kopierbaren Freigabelink', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      writeText: () => Promise.reject(new DOMException('Test blockiert Clipboard', 'NotAllowedError')),
+    } })
+  })
+  await page.goto('./')
+  await land(page, 'Vatikanstadt')
+  await page.getByRole('button', { name: 'Landes-Highlight teilen' }).click()
+  await page.getByRole('button', { name: 'Link kopieren' }).click()
+  const field = page.getByLabel('Freigabelink manuell kopieren')
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue(/#share=1\./)
+  expect(await field.evaluate((input: HTMLInputElement) => input.selectionStart === 0 && input.selectionEnd === input.value.length)).toBe(true)
 })

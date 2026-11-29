@@ -1,20 +1,26 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { loadWorld } from './data/catalog'
 import type { WorldData } from './data/catalog'
 import { journalError } from './data/storage'
 import { useJournal } from './data/useJournal'
 import { cityTarget, countryTarget, emptyState, targetKey, visitedPlaces } from './domain/journal'
-import type { Coordinates, SavedCity, Target, Theme } from './domain/types'
+import type { Coordinates, CountryDefinition, SavedCity, Target, Theme } from './domain/types'
 import { WorldMap } from './map/WorldMap'
 import type { MapFocus } from './map/camera'
+import { useShareSession } from './share/session'
+import { BackupPanel } from './ui/BackupPanel'
 import { DetailLayout } from './ui/DetailLayout'
 import { downloadRawJournal } from './ui/files'
 import { PlaceDetails } from './ui/PlaceDetails'
 import { PlaceSearch } from './ui/PlaceSearch'
 import { Progress } from './ui/Progress'
+import { ShareComposer } from './ui/SharePanel'
+import type { ShareRequest } from './ui/SharePanel'
+import { SharedView } from './ui/SharedView'
 
 const firstState = emptyState()
 const sources = import.meta.env.BASE_URL + 'attribution.txt'
+type Modal = { kind: 'backup' } | { kind: 'share'; request: ShareRequest; country: CountryDefinition }
 
 export function App() {
   const [world, setWorld] = useState<WorldData>()
@@ -25,8 +31,14 @@ export function App() {
   const [picking, setPicking] = useState(false)
   const [picked, setPicked] = useState<Coordinates>()
   const [themeError, setThemeError] = useState('')
+  const [modal, setModal] = useState<Modal>()
+  const session = useShareSession(world?.validation)
+  const journalMode = session.view?.mode === 'journal'
+  const [journalMounted, setJournalMounted] = useState(journalMode)
+  const returnedFromShare = useRef(!journalMode)
+  const shareReturnFocus = useRef<HTMLElement | null>(null)
   const returnFocus = useRef<HTMLElement | SVGElement | null>(null)
-  const journal = useJournal(!!world, world?.validation)
+  const journal = useJournal(journalMode, world?.validation)
   const state = journal.snapshot?.state ?? firstState
 
   useEffect(() => {
@@ -39,6 +51,22 @@ export function App() {
     return () => { disposed = true }
   }, [loadAttempt])
   useEffect(() => { document.documentElement.dataset.theme = state.theme }, [state.theme])
+  useLayoutEffect(() => {
+    if (journalMode) {
+      setJournalMounted(true)
+      if (returnedFromShare.current) requestAnimationFrame(() => {
+        const previous = shareReturnFocus.current
+        if (previous?.isConnected) previous.focus({ preventScroll: true })
+        else document.querySelector<HTMLInputElement>('.country-search input')?.focus({ preventScroll: true })
+      })
+    } else {
+      setModal(undefined)
+    }
+    returnedFromShare.current = !journalMode
+  }, [journalMode])
+  useLayoutEffect(() => {
+    if (session.view?.mode === 'invalid-share') document.querySelector<HTMLElement>('#share-error')?.focus()
+  }, [session.view])
   useEffect(() => {
     const viewport = window.visualViewport
     const resize = () => document.documentElement.style.setProperty('--viewport-height', (viewport?.height ?? window.innerHeight) + 'px')
@@ -62,10 +90,14 @@ export function App() {
     if (city && enabledCountries.has(city.countryId) && !visible.some(entry => entry.id === city.id)) visible.push(city)
     return visible
   }, [state.cities, city, visited.cities, enabledCountries])
+  const cityFocus = city && enabledCountries.has(city.countryId) ? city : undefined
+  const focusId = cityFocus?.id
+  const focusLon = cityFocus?.point.lon
+  const focusLat = cityFocus?.point.lat
   const focus = useMemo<MapFocus | null>(() => {
-    if (city && enabledCountries.has(city.countryId)) return { key: city.id, point: city.point }
+    if (focusId && focusLon !== undefined && focusLat !== undefined) return { key: focusId, point: { lon: focusLon, lat: focusLat } }
     return country ? { key: country.id, point: country.focus, country } : null
-  }, [city, country, enabledCountries])
+  }, [focusId, focusLon, focusLat, country])
   const countryOptions = useMemo(() => world?.countries.map(entry => ({
     key: entry.id, name: entry.name, terms: entry.id, context: entry.id, value: entry.id,
   })).sort((a, b) => a.name.localeCompare(b.name, 'de')) ?? [], [world])
@@ -94,13 +126,14 @@ export function App() {
   }
 
   useEffect(() => {
-    if (!selected) return
     const closeOnEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) closeDetail()
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return
+      if (!journalMode) session.showJournal()
+      else if (selected) closeDetail()
     }
     document.addEventListener('keydown', closeOnEscape)
     return () => document.removeEventListener('keydown', closeOnEscape)
-  }, [selected])
+  }, [selected, session, journalMode])
 
   async function theme(value: Theme) {
     setThemeError('')
@@ -111,45 +144,62 @@ export function App() {
 
   return (
     <main className="app-shell">
-      <header className="topbar">
+      <header className={'topbar' + (!journalMode ? ' is-shared' : '')}>
         <div className="brand"><span className="brand-pin" aria-hidden="true" /><h1>TerraLog</h1></div>
-        {world && <div className="country-search">
+        {world && journalMounted && <div className="country-search" hidden={!journalMode}>
           <PlaceSearch label="Land oder Gebiet suchen" placeholder="Land oder Gebiet suchen" options={countryOptions}
             onSelect={id => select(countryTarget(id))} empty="Kein Land oder Gebiet gefunden." />
         </div>}
-        <div className="tools">
+        {journalMounted && <div className="tools" hidden={!journalMode}>
           {world && <Progress countries={world.countries} visited={visited.countries} />}
           <label className="theme-control"><span className="sr-only">Farbschema</span>
             <select value={state.theme} onChange={event => { void theme(event.target.value as Theme) }} disabled={!journal.snapshot && !journal.issue}>
               <option value="system">System</option><option value="light">Hell</option><option value="dark">Dunkel</option>
             </select>
           </label>
-        </div>
+        </div>}
+        {!journalMode && <button type="button" className="secondary" onClick={session.showJournal}>Eigene Karte</button>}
       </header>
-      {(journal.issue || themeError) && <div className="storage-banner" role="alert">
+      {journalMode && (journal.issue || themeError) && <div className="storage-banner" role="alert">
         <span>{themeError || journal.issue?.message}</span>
         {journal.issue && <button type="button" className="secondary" onClick={journal.retry}>Erneut versuchen</button>}
         {journal.issue?.raw !== undefined && <button type="button" className="secondary"
           onClick={() => downloadRawJournal(journal.issue?.raw)}>Rohdaten herunterladen</button>}
       </div>}
-      {world
-        ? <DetailLayout detailKey={target ? targetKey(target) : undefined} onClose={closeDetail}
+      {world && journalMounted && <DetailLayout hidden={!journalMode} detailKey={target ? targetKey(target) : undefined} onClose={closeDetail}
             map={<WorldMap world={world} focus={focus} selected={target} visited={visited.countries} cities={activeCities}
               onSelect={target => select(target)} onPick={picking ? point => { setPicked(point); setPicking(false) } : undefined} />}
             detail={country && target && <PlaceDetails key={targetKey(target)} target={target} country={country} city={city}
               state={state} revision={journal.snapshot?.revision ?? 0} visited={visited} world={world} commit={journal.commit}
               onCountry={() => select(countryTarget(country.id))} onCity={city => select(cityTarget(city), city)}
-              onPick={enabled => { if (enabled) setPicked(undefined); setPicking(enabled) }} picked={picked} picking={picking} />} />
-        : <section className="load-screen">
+              onPick={enabled => { if (enabled) setPicked(undefined); setPicking(enabled) }} picked={picked} picking={picking}
+              onShare={(request, trigger) => {
+                shareReturnFocus.current = trigger
+                setModal({ kind: 'share', request, country })
+              }} />} />}
+      {session.view?.mode === 'share' && world
+        && <SharedView key={session.address} world={world} payload={session.view.payload} onClose={session.showJournal} />}
+      {session.view?.mode === 'invalid-share' && <section className="load-screen">
+        <h2 id="share-error" tabIndex={-1}>{session.view.message}</h2>
+      </section>}
+      {(!world || !session.view) && <section className="load-screen">
           {loadError
             ? <><p role="alert">Die Weltkarte konnte nicht geladen werden.</p><button type="button" className="secondary"
               onClick={() => { setLoadError(false); setLoadAttempt(attempt => attempt + 1) }}>Erneut versuchen</button></>
-            : <p role="status">Weltkarte wird geladen …</p>}
+            : <p role="status">{world ? 'Reiselink wird geöffnet …' : 'Weltkarte wird geladen …'}</p>}
         </section>}
       <footer className="footer">
-        <span role="status">{journal.saved}</span>
-        <a href={sources} target="_blank" rel="noopener noreferrer">Datenquellen</a>
+        <span role="status">{journalMode ? journal.saved : ''}</span>
+        <div className="footer-actions">
+          {world && journalMode && <button type="button" className="text-button" onClick={() => setModal({ kind: 'backup' })}>Backup</button>}
+          <a href={sources} target="_blank" rel="noopener noreferrer">Datenquellen</a>
+        </div>
       </footer>
+      {world && journalMode && modal?.kind === 'backup' && <BackupPanel snapshot={journal.snapshot}
+        validation={world.validation} commit={journal.commit} onClose={() => setModal(undefined)} />}
+      {world && journalMode && modal?.kind === 'share' && <ShareComposer request={modal.request}
+        country={modal.country} state={state} world={world} onClose={() => setModal(undefined)}
+        onOpen={address => { setModal(undefined); session.openShare(address) }} />}
     </main>
   )
 }

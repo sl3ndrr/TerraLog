@@ -125,7 +125,25 @@ export function createValidation(ids: ReadonlySet<string>) {
   const stored = z.strictObject({ revision: z.int().nonnegative(), state })
   const cityPack = z.strictObject({ version: z.literal(1), countryId, cities: z.array(catalogCitySchema).max(150) })
     .refine(pack => new Set(pack.cities.map(entry => entry.id)).size === pack.cities.length, { message: 'Doppelte Stadt-ID.', path: ['cities'] })
-  return { state, stored, cityPack }
+  const exportedAt = z.string().refine(value => {
+    const date = new Date(value)
+    return Number.isFinite(date.getTime()) && date.toISOString() === value
+  }, 'UTC-Zeitstempel im ISO-Format erwartet.')
+  const backup = z.strictObject({ format: z.literal('terralog-backup'), version: z.literal(1), exportedAt, state })
+  const sharedCountry = z.strictObject({ kind: z.literal('country'), countryId, name: nameSchema, point: pointSchema })
+  const sharedCity = z.strictObject({ kind: z.literal('city'), countryId, name: nameSchema, point: pointSchema })
+  const sharedVisit = visitFields.safeExtend({ place: z.discriminatedUnion('kind', [sharedCountry, sharedCity]) })
+  const share = z.discriminatedUnion('kind', [
+    z.strictObject({ version: z.literal(1), kind: z.literal('visit'), visit: sharedVisit }),
+    z.strictObject({ version: z.literal(1), kind: z.literal('country-highlight'), country: sharedCountry, visits: z.array(sharedVisit).max(3) }),
+  ]).superRefine((value, context) => {
+    if (value.kind === 'country-highlight') value.visits.forEach(({ place }, index) => {
+      if (place.countryId !== value.country.countryId) {
+        context.addIssue({ code: 'custom', path: ['visits', index, 'place', 'countryId'], message: 'Besuch gehört zu einem anderen Land.' })
+      }
+    })
+  })
+  return { state, stored, cityPack, backup, share }
 }
 export type Validation = ReturnType<typeof createValidation>
 
