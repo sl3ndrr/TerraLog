@@ -1,0 +1,17 @@
+TerraLog – Datenquellen (Katalog V1)
+
+Natural Earth, Admin 0 Map Units 1:50m, Version 5.1.1
+Public Domain. https://www.naturalearthdata.com/about/terms-of-use/
+TerraLog ordnet die Karteneinheiten dem Reisekatalog zu, vereinigt und
+vereinfacht die Flächen gemeinsam und quantisiert die Weltgeometrie.
+
+GeoNames, cities15000 und countryInfo, Stand 29.11.2026
+https://www.geonames.org/export/
+CC BY 4.0. https://creativecommons.org/licenses/by/4.0/
+TerraLog verwendet die Kontinentzuordnung, bearbeitet die Fokuspunkte
+und wählt je Ziel maximal 150 Orte aus dem Städtearchiv aus.
+
+Der Reisekatalog verwendet die zugewiesenen ISO-3166-1-Alpha-2-Codes
+und XK für Kosovo. Die Fortschrittszählung folgt der UN-Mitgliedschaft
+einschließlich ihrer zwei Beobachterstaaten. Kartenflächen und
+Auswahlpunkte bilden die Reisedokumentation ab.
