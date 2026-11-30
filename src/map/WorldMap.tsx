@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent } from 'react'
 import { geoGraticule10, geoPath } from 'd3-geo'
 import { pointer, select } from 'd3-selection'
@@ -8,7 +8,7 @@ import type { ZoomBehavior, ZoomTransform } from 'd3-zoom'
 import type { WorldData } from '../data/catalog'
 import { cityTarget, countryTarget } from '../domain/journal'
 import { pointSchema, roundCoordinates } from '../domain/validation'
-import type { Coordinates, CountryId, SavedCity, Target } from '../domain/types'
+import type { CityId, Coordinates, CountryId, SavedCity, Target } from '../domain/types'
 import { centeredCamera, focusCamera, projectWorld } from './camera'
 import type { Area, MapFocus, MapSize } from './camera'
 
@@ -19,6 +19,7 @@ interface WorldMapProps {
   selected: Target | null
   visited: ReadonlySet<CountryId>
   cities: SavedCity[]
+  visitedCities?: ReadonlySet<CityId>
   sharedMarker?: SharedMarker
   sharedCountry?: CountryId
   onSelect?: (target: Target) => void
@@ -35,26 +36,33 @@ const activate = (event: KeyboardEvent, action: () => void) => {
   }
 }
 
-export const WorldMap = memo(function WorldMap({ world, focus, selected, visited, cities, sharedMarker, sharedCountry, onSelect, onPick }: WorldMapProps) {
+export const WorldMap = memo(function WorldMap({ world, focus, selected, visited, cities, visitedCities, sharedMarker, sharedCountry, onSelect, onPick }: WorldMapProps) {
+  const oceanGradient = useId()
   const svg = useRef<SVGSVGElement>(null)
   const group = useRef<SVGGElement>(null)
+  const controlsArea = useRef<HTMLDivElement>(null)
   const behavior = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null)
   const [size, setSize] = useState<MapSize>({ width: 0, height: 0 })
+  const [visibleWidth, setVisibleWidth] = useState(0)
   const previous = useRef<ReturnType<typeof projectWorld> | null>(null)
   const lastSize = useRef<MapSize | null>(null)
   const traveled = useRef<ReadonlySet<CountryId> | null>(null)
   const [pulses, setPulses] = useState<Set<CountryId>>(new Set())
+  const [hovered, setHovered] = useState<{ name: string; target: Target } | null>(null)
 
   useLayoutEffect(() => {
     const element = svg.current!
+    const controls = controlsArea.current!
     const measure = () => {
       const { width, height } = element.getBoundingClientRect()
       if (width > 10 && height > 10) {
         setSize(old => old.width === width && old.height === height ? old : { width, height })
+        setVisibleWidth(controls.getBoundingClientRect().width)
       }
     }
     const observer = new ResizeObserver(measure)
     observer.observe(element)
+    observer.observe(controls)
     measure()
     return () => observer.disconnect()
   }, [])
@@ -117,10 +125,20 @@ export const WorldMap = memo(function WorldMap({ world, focus, selected, visited
     const controller = behavior.current
     const selection = select<SVGSVGElement, unknown>(svg.current).interrupt()
     const area = focus.country && rendered.byId.get(focus.country.id)
-    const camera = focusCamera(focus, size, projection, area)
+    let camera = focusCamera(focus, size, projection, area)
+    if (visibleWidth > 0 && visibleWidth < size.width) {
+      const visibleSize = { width: visibleWidth, height: size.height }
+      const visibleProjection = projectWorld(visibleSize)
+      const visibleCamera = focusCamera(focus, visibleSize, visibleProjection, area)
+      // Match the camera fitted to the free viewport while drawing on the full-width SVG.
+      const center = visibleProjection.invert!(visibleCamera.invert([visibleWidth / 2, size.height / 2]))!
+      const [x, y] = projection(center)!
+      const scale = Math.max(1, Math.min(32, visibleCamera.k * visibleProjection.scale() / projection.scale()))
+      camera = zoomIdentity.translate(visibleWidth / 2 - x * scale, size.height / 2 - y * scale).scale(scale)
+    }
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) selection.call(controller.transform, camera)
     else selection.transition().duration(240).call(controller.transform, camera)
-  }, [focus, projection, rendered, size])
+  }, [focus, projection, rendered, size, visibleWidth])
 
   useEffect(() => {
     const from = traveled.current
@@ -140,7 +158,7 @@ export const WorldMap = memo(function WorldMap({ world, focus, selected, visited
     else if (Array.isArray(action)) {
       const k = zoomTransform(svg.current).k
       selection.call(behavior.current.translateBy, action[0] / k, action[1] / k)
-    } else selection.call(behavior.current.scaleBy, action === 'in' ? 1.65 : 1 / 1.65)
+    } else selection.call(behavior.current.scaleBy, action === 'in' ? 1.65 : 1 / 1.65, [visibleWidth / 2, size.height / 2])
   }
 
   function keyboard(event: KeyboardEvent<SVGSVGElement>) {
@@ -166,6 +184,8 @@ export const WorldMap = memo(function WorldMap({ world, focus, selected, visited
   const countryClick = (id: CountryId) => { if (!onPick) onSelect?.(countryTarget(id)) }
   const cityClick = (city: SavedCity) => { if (!onPick) onSelect?.(cityTarget(city)) }
   const selectedId = selected?.countryId ?? sharedCountry
+  const hoveredVisited = hovered && (hovered.target.kind === 'city'
+    ? visitedCities?.has(hovered.target.cityId) : visited.has(hovered.target.countryId))
   const dotIds = new Set(rendered?.dots.map(country => country.id))
   if (selected?.kind === 'country') dotIds.add(selected.countryId)
 
@@ -173,26 +193,40 @@ export const WorldMap = memo(function WorldMap({ world, focus, selected, visited
     <div className={'map-stage' + cursor}>
       <svg ref={svg} className="world-map" role="group" aria-label="Weltkarte" tabIndex={0}
         viewBox={size.width ? [0, 0, size.width, size.height].join(' ') : undefined}
-        onKeyDown={keyboard} onClick={pick}>
+        onKeyDown={keyboard} onClick={pick} onPointerLeave={() => setHovered(null)}>
+        <defs>
+          <radialGradient id={oceanGradient} cy="48%" r="62%">
+            <stop offset="0%" stopColor="var(--sea)" />
+            <stop offset="100%" stopColor="var(--sea-deep)" />
+          </radialGradient>
+        </defs>
         <g ref={group} data-testid="map-camera">
           {rendered && <>
-            <path className="ocean" d={rendered.sphere} />
+            <path className="ocean" fill={'url(#' + oceanGradient + ')'} d={rendered.sphere} />
             <path className="graticule" d={rendered.grid} />
             {rendered.areas.map(({ area, path }) => {
               const id = area.properties.countryId
               const active = id !== null && id === selectedId
               const isVisited = id !== null && visited.has(id)
+              const label = id !== null ? world.byId.get(id)?.name : undefined
               return id !== null
                 ? <path key={id} d={path} data-country-id={id} className={'country-shape' + (isVisited ? ' is-visited' : '') + (active ? ' is-selected' : '')}
-                    role={onSelect ? 'button' : undefined} aria-label={world.byId.get(id)?.name}
-                    tabIndex={onSelect ? -1 : undefined} onClick={() => countryClick(id)} onKeyDown={event => activate(event, () => countryClick(id))} />
+                    role={onSelect ? 'button' : undefined} aria-label={label}
+                    tabIndex={onSelect ? -1 : undefined}
+                    onPointerEnter={() => label && setHovered({ name: label, target: countryTarget(id) })}
+                    onPointerLeave={() => setHovered(null)}
+                    onClick={() => countryClick(id)} onKeyDown={event => activate(event, () => countryClick(id))} />
                 : <path key="neutral" d={path} className="country-shape is-neutral" />
             })}
             {[...dotIds].map(id => {
               const [x, y] = rendered.points.get(id)!
-              return <g key={id} transform={'translate(' + x + ',' + y + ')'} className={'country-marker' + (visited.has(id) ? ' is-visited' : '') + (id === selectedId ? ' is-selected' : '')}
+              const label = world.byId.get(id)?.name
+              const isVisited = visited.has(id)
+              return <g key={id} transform={'translate(' + x + ',' + y + ')'} className={'country-marker' + (isVisited ? ' is-visited' : '') + (id === selectedId ? ' is-selected' : '')}
                 data-country-point={id} data-pulse={pulses.has(id)} role={onSelect ? 'button' : undefined}
-                tabIndex={onSelect ? -1 : undefined} aria-label={world.byId.get(id)?.name}
+                tabIndex={onSelect ? -1 : undefined} aria-label={label}
+                onPointerEnter={() => label && setHovered({ name: label, target: countryTarget(id) })}
+                onPointerLeave={() => setHovered(null)}
                 onClick={() => countryClick(id)} onKeyDown={event => activate(event, () => countryClick(id))}>
                 <g className="marker-size"><circle className="marker-hit" r="9" /><circle className="marker-core" r={id === selectedId ? 6 : 2.7} /></g>
               </g>
@@ -202,6 +236,8 @@ export const WorldMap = memo(function WorldMap({ world, focus, selected, visited
               const active = selected?.kind === 'city' && city.id === selected.cityId
               return <g key={city.id} transform={'translate(' + x + ',' + y + ')'} data-city-id={city.id}
                 className={'city-marker' + (active ? ' is-selected' : '')} role="button" tabIndex={-1} aria-label={city.name}
+                onPointerEnter={() => setHovered({ name: city.name, target: cityTarget(city) })}
+                onPointerLeave={() => setHovered(null)}
                 onClick={() => cityClick(city)} onKeyDown={event => activate(event, () => cityClick(city))}>
                 <g className="marker-size"><circle className="marker-hit" r="12" /><circle className="marker-core" r={active ? 7 : 5} /><circle className="marker-center" r="2" /></g>
               </g>
@@ -216,13 +252,34 @@ export const WorldMap = memo(function WorldMap({ world, focus, selected, visited
           </>}
         </g>
       </svg>
-      <div className="map-controls" aria-label="Kartensteuerung">
-        <button type="button" aria-label="Vergrößern" onClick={() => control('in')}>+</button>
-        <button type="button" aria-label="Verkleinern" onClick={() => control('out')}>−</button>
-        <button type="button" aria-label="Weltansicht" onClick={() => control('home')}>⌂</button>
+      {hovered && <div className="map-hover-pill" aria-hidden="true">
+        <span>{hovered.name}</span>
+        {hoveredVisited && <span className="map-hover-badge">✓ Besucht</span>}
+      </div>}
+      <div className="map-controls-area" ref={controlsArea}>
+        <div className="map-controls" aria-label="Kartensteuerung">
+          <button type="button" aria-label="Vergrößern" onClick={() => control('in')}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </button>
+          <button type="button" aria-label="Verkleinern" onClick={() => control('out')}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </button>
+          <button type="button" aria-label="Weltansicht" onClick={() => control('home')}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <ellipse cx="12" cy="12" rx="4" ry="9" />
+              <line x1="3.5" y1="12" x2="20.5" y2="12" />
+            </svg>
+          </button>
+        </div>
       </div>
       <div className={'map-legend' + (sharedMarker ? ' is-shared' : '')} aria-hidden="true">
-        <span /> {sharedMarker ? 'Geteilter Ort' : 'Besucht'}
+        <span className="legend-item"><span className="legend-swatch" /> {sharedMarker ? 'Geteilter Ort' : 'Besucht'}</span>
+        {!sharedMarker && cities.length > 0 && <span className="legend-item"><span className="legend-dot" /> Stadt</span>}
       </div>
       {onPick && <p className="pick-hint" role="status">Wähle einen Punkt auf der Karte.</p>}
     </div>

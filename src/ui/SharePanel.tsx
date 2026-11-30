@@ -85,9 +85,11 @@ export function ShareComposer({ request, world, country, state, onClose, onOpen 
   }
 
   return <Dialog title={request.kind === 'visit' ? 'Besuch teilen' : 'Landes-Highlight teilen'} onClose={onClose}>
-    <p>Jede Person mit dem vollständigen Link kann die ausgewählten Inhalte lesen und weitergeben.</p>
-    <p className="share-place-title">{country.name}</p>
-    {request.kind === 'country-highlight' && <p className="muted">{selectedCount} von 3 möglichen Besuchen ausgewählt</p>}
+    <p className="share-privacy-note">Jede Person mit dem vollständigen Link kann die ausgewählten Inhalte lesen und weitergeben.</p>
+    <div className="share-place-header">
+      <p className="share-place-title">{country.name}</p>
+      {request.kind === 'country-highlight' && <span className="count-pill">{selectedCount} von 3 möglichen Besuchen ausgewählt</span>}
+    </div>
     {choices.map(choice => {
       const { visit } = choice
       const title = (visit.target.kind === 'city'
@@ -126,7 +128,7 @@ export function ShareComposer({ request, world, country, state, onClose, onOpen 
         onOpen(url)
       }}>Geteilte Ansicht</a>}
     </div>
-    {copied && <p role="status">Link kopiert.</p>}
+    {copied && <p role="status" className="status-banner">Link kopiert.</p>}
     {manual && url && <div className="form-field">
       <label htmlFor="share-copy-fallback">Freigabelink manuell kopieren</label>
       <input id="share-copy-fallback" type="text" readOnly value={url} autoFocus onFocus={event => event.currentTarget.select()} />
@@ -151,7 +153,7 @@ export function SharedDetails({ payload, selection, onSelect, country }: {
   return <>
     <p className="muted share-kicker">Geteilte Ansicht</p>
     <h2 tabIndex={-1} data-detail-title>{place.name}</h2>
-    {countryName && <p className="muted">{countryName}</p>}
+    {countryName && <p className="muted place-meta">{countryName}</p>}
     {payload.kind === 'country-highlight' && payload.visits.length > 0 && <label className="shared-selection">
       Geteilter Ort
       <select value={selection === null ? '' : String(selection)}

@@ -99,7 +99,11 @@ export function BackupPanel({ snapshot, validation, commit, onClose }: Props) {
   }
 
   return <Dialog title="Datensicherung" onClose={() => { if (!busy) onClose() }}>
-    <button type="button" className="primary" onClick={exportCurrent} disabled={!snapshot}>Backup exportieren</button>
+    <div className="dialog-card">
+      <h3>Reisebuch sichern</h3>
+      <p>Speichert alle besuchten Länder, Städte und Tagebucheinträge lokal als JSON-Datei.</p>
+      <div><button type="button" className="primary" onClick={exportCurrent} disabled={!snapshot}>Backup exportieren</button></div>
+    </div>
     <section className="backup-import">
       <h3>Backup wiederherstellen</h3>
       <label htmlFor="terralog-backup-file">JSON-Backup auswählen</label>
@@ -109,9 +113,9 @@ export function BackupPanel({ snapshot, validation, commit, onClose }: Props) {
           event.currentTarget.value = ''
           if (file) void stage(file)
         }} />
-      {loading && <p role="status">Backup wird geprüft …</p>}
+      {loading && <p role="status" className="muted">Backup wird geprüft …</p>}
       {error && <p role="alert" className="form-error">{error}</p>}
-      {status && <p role="status">{status}</p>}
+      {status && <p role="status" className="status-banner">{status}</p>}
       {staged && comparison && <>
         <fieldset disabled={busy} className="import-modes">
           <legend>Importmodus</legend>
