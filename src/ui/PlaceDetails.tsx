@@ -4,7 +4,7 @@ import { loadCities } from '../data/catalog'
 import type { WorldData } from '../data/catalog'
 import { journalError } from '../data/storage'
 import type { Commit } from '../data/useJournal'
-import { cityTarget, formatDate, markCity, rememberCity, removeVisit, saveVisit, tracking, updateCountry, visitsFor, visitedPlaces } from '../domain/journal'
+import { formatDate, markCity, rememberCity, removeVisit, saveVisit, tracking, updateCountry, visitsFor, visitedPlaces } from '../domain/journal'
 import type { AppStateV1, CityPackV1, Coordinates, CountryDefinition, SavedCity, Target, Visit } from '../domain/types'
 import { nameSchema, pointSchema, roundCoordinates, validationMessage } from '../domain/validation'
 import { DirectLink } from './LinkPreview'
@@ -71,7 +71,7 @@ function OwnPlace({ country, picked, picking, onPick, onSave, onCancel }: {
 
   return <form className="edit-form" onSubmit={submit}>
     <h3 ref={heading} tabIndex={-1}>Eigener Ort</h3>
-    <p>Land <strong>{country.name}</strong></p>
+    <p className="muted">Land <strong>{country.name}</strong></p>
     <label>Ortsname<input value={name} onChange={event => setName(event.target.value)} required /></label>
     <div className="date-fields">
       <label>Breitengrad<input type="number" inputMode="decimal" step="any" value={lat} min="-90" max="90"
@@ -129,7 +129,7 @@ function CityPicker({ world, country, saved, onCity, onOwn }: {
   }, [pack, country.id, saved])
 
   return <div className="city-picker">
-    {(!pack && !error) && <p role="status">Städte werden geladen …</p>}
+    {(!pack && !error) && <p role="status" className="muted">Städte werden geladen …</p>}
     {error && <div className="inline-notice">
       <p role="alert">Die Städte konnten nicht geladen werden.</p>
       <button type="button" className="secondary" onClick={() => { setError(false); setRequest(value => value + 1) }}>Erneut versuchen</button>
@@ -188,43 +188,50 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
       {visits.length ? 'Besucht durch Tagebucheinträge.' : 'Besucht durch erfasste Städte.'}
     </p>}
     {error && <p role="alert" className="form-error">{error}</p>}
-    {!editable ? <p>Städte erfassen ist für {country.name} ausgeschaltet.</p> : (
-      <button type="button" className={explicit ? 'secondary' : 'primary'} disabled={busy}
-        onClick={() => { void perform(() => commit(current => city
-          ? markCity(current, city, !explicit) : updateCountry(current, country.id, { marked: !explicit }))) }}>
-        {explicit ? 'Markierung entfernen' : city ? 'Stadt als besucht markieren' : 'Land als besucht markieren'}
-      </button>
-    )}
-    {!city && <button type="button" className="text-button share-country" onClick={event =>
-      onShare({ kind: 'country-highlight' }, event.currentTarget)}>Landes-Highlight teilen</button>}
+    <div className="place-primary-actions">
+      {!editable ? <p className="muted">Städte erfassen ist für {country.name} ausgeschaltet.</p> : (
+        <button type="button" className={explicit ? 'secondary' : 'primary'} disabled={busy}
+          onClick={() => { void perform(() => commit(current => city
+            ? markCity(current, city, !explicit) : updateCountry(current, country.id, { marked: !explicit }))) }}>
+          {explicit ? 'Markierung entfernen' : city ? 'Stadt als besucht markieren' : 'Land als besucht markieren'}
+        </button>
+      )}
+      {!city && <button type="button" className="text-button share-country" onClick={event =>
+        onShare({ kind: 'country-highlight' }, event.currentTarget)}>Landes-Highlight teilen</button>}
+    </div>
     {!city && <section className="place-section city-section">
-      <label className="switch-row">
-        <span><strong>Städte erfassen</strong><small>{cityVisits} {cityVisits === 1 ? 'Stadtbesuch' : 'Stadtbesuche'}</small></span>
-        <input type="checkbox" role="switch" aria-label="Städte erfassen" checked={cityMode} disabled={busy}
-          onChange={event => {
-            const checked = event.target.checked
-            if (!checked) { setSearch(false); setOwn(false); onPick(false) }
-            void perform(() => commit(current => updateCountry(current, country.id, { cityMode: checked })))
-          }} />
-      </label>
-      {cityMode && !search && !own && <button type="button" className="secondary" onClick={() => setSearch(true)}>Stadtauswahl öffnen</button>}
-      {cityMode && search && !own && <CityPicker world={world} country={country} saved={countryCities} onCity={onCity} onOwn={() => setOwn(true)} />}
-      {cityMode && own && <OwnPlace country={country} picked={picked} picking={picking} onPick={onPick}
-        onSave={async city => {
-          await commit(current => rememberCity(current, city), revision)
-          onCity(city)
-        }}
-        onCancel={() => { onPick(false); setOwn(false) }} />}
-      {cityMode && !search && countryCities.length > 0 && <ul className="saved-cities">
-        {countryCities.map(place => <li key={place.id}>
-          <button type="button" className="text-button" onClick={() => onCity(place)}>
-            {visited.cities.has(place.id) && <span aria-label="Besucht">✓ </span>}{place.name}
-          </button>
-        </li>)}
-      </ul>}
+      <div className="city-section-card">
+        <label className="switch-row">
+          <span><strong>Städte erfassen</strong><small>{cityVisits} {cityVisits === 1 ? 'Stadtbesuch' : 'Stadtbesuche'}</small></span>
+          <input type="checkbox" role="switch" aria-label="Städte erfassen" checked={cityMode} disabled={busy}
+            onChange={event => {
+              const checked = event.target.checked
+              if (!checked) { setSearch(false); setOwn(false); onPick(false) }
+              void perform(() => commit(current => updateCountry(current, country.id, { cityMode: checked })))
+            }} />
+        </label>
+        {cityMode && !search && !own && <button type="button" className="secondary" onClick={() => setSearch(true)}>Stadtauswahl öffnen</button>}
+        {cityMode && search && !own && <CityPicker world={world} country={country} saved={countryCities} onCity={onCity} onOwn={() => setOwn(true)} />}
+        {cityMode && own && <OwnPlace country={country} picked={picked} picking={picking} onPick={onPick}
+          onSave={async city => {
+            await commit(current => rememberCity(current, city), revision)
+            onCity(city)
+          }}
+          onCancel={() => { onPick(false); setOwn(false) }} />}
+        {cityMode && !search && countryCities.length > 0 && <ul className="saved-cities">
+          {countryCities.map(place => <li key={place.id}>
+            <button type="button" className="text-button" onClick={() => onCity(place)}>
+              {visited.cities.has(place.id) && <span aria-label="Besucht">✓ </span>}{place.name}
+            </button>
+          </li>)}
+        </ul>}
+      </div>
     </section>}
     <section className="place-section journal-section">
-      <h3>Tagebuch</h3>
+      <div className="section-header-row">
+        <h3>Tagebuch</h3>
+        {visits.length > 0 && <span className="count-pill">{visits.length}</span>}
+      </div>
       {editable && editor === null && <button type="button" ref={add} className="secondary" onClick={event => {
         editTrigger.current = event.currentTarget
         setEditor('new')
@@ -239,18 +246,20 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
         }} onCancel={closeEditor} />}
       {visits.length > 0 && <ol className="visit-list">
         {visits.map(visit => <li key={visit.id}>
-          <strong>{formatDate(visit.date)}</strong>
+          <strong className="visit-date-badge">{formatDate(visit.date)}</strong>
           {visit.note && <p className="visit-note">{visit.note}</p>}
           {visit.link && <DirectLink link={visit.link} label="Link öffnen ↗" />}
-          {editable && deletion?.id !== visit.id && <div className="actions">
-            <button type="button" className="text-button" onClick={event => {
-              editTrigger.current = event.currentTarget
-              setEditor(visit)
-            }}>Bearbeiten</button>
-            <button type="button" className="text-button" onClick={() => setDeletion({ id: visit.id, revision })}>Löschen</button>
-          </div>}
-          <button type="button" className="text-button" onClick={event =>
-            onShare({ kind: 'visit', visit }, event.currentTarget)}>Besuch teilen</button>
+          <div className="visit-card-actions">
+            {editable && deletion?.id !== visit.id && <>
+              <button type="button" className="text-button" onClick={event => {
+                editTrigger.current = event.currentTarget
+                setEditor(visit)
+              }}>Bearbeiten</button>
+              <button type="button" className="text-button" onClick={() => setDeletion({ id: visit.id, revision })}>Löschen</button>
+            </>}
+            <button type="button" className="text-button" onClick={event =>
+              onShare({ kind: 'visit', visit }, event.currentTarget)}>Besuch teilen</button>
+          </div>
           {deletion?.id === visit.id && <div className="inline-notice">
             <p>Diesen Besuch löschen?</p>
             <div className="actions">

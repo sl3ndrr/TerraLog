@@ -34,6 +34,53 @@ async function addVisit(page: Page, note: string, link?: string, day = '29') {
   await expect(page.getByText(note, { exact: true })).toBeVisible()
 }
 
+test('löscht die Suche per Tastatur und gibt den Fokus an die Eingabe zurück', async ({ page }) => {
+  await page.goto('./')
+  const search = page.getByRole('combobox', { name: 'Land oder Gebiet suchen' })
+  await search.fill('Japan')
+  const clear = page.getByRole('button', { name: 'Suche löschen' })
+  const bounds = (await clear.boundingBox())!
+  expect(bounds.width).toBeGreaterThanOrEqual(44)
+  expect(bounds.height).toBeGreaterThanOrEqual(44)
+  await search.press('Tab')
+  await expect(clear).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(search).toHaveValue('')
+  await expect(search).toBeFocused()
+  await expect(clear).toHaveCount(0)
+  await page.keyboard.type('Japan')
+  await expect(page.getByRole('option', { name: 'Japan JP' })).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Japan', exact: true })).toBeFocused()
+})
+
+test('zeigt im Kartenhover nur besuchte Städte als besucht', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('./')
+  await land(page, 'Japan')
+  await page.getByRole('switch', { name: 'Städte erfassen' }).click()
+  await city(page, 'Tokyo')
+  const hover = page.locator('.map-hover-pill')
+  const tokyo = page.locator('[data-city-id="gn:1850147"] .marker-core')
+  await tokyo.hover()
+  await expect(hover).toHaveText('Tokyo')
+
+  await addVisit(page, 'Testbesuch ohne Stadtmarkierung')
+  await expect(page.getByRole('button', { name: 'Stadt als besucht markieren' })).toBeVisible()
+  await tokyo.hover()
+  await expect(hover).toContainText('✓ Besucht')
+
+  await page.getByRole('button', { name: '← Japan' }).click()
+  await page.getByRole('button', { name: 'Stadtauswahl öffnen' }).click()
+  await page.getByRole('button', { name: 'Eigenen Ort anlegen' }).click()
+  await page.getByLabel('Ortsname').fill('Testaussichtspunkt')
+  await page.getByLabel('Breitengrad').fill('34.985')
+  await page.getByLabel('Längengrad').fill('135.759')
+  await page.getByRole('button', { name: 'Ort speichern' }).click()
+  await page.locator('[data-city-id^="own:"] .marker-core').hover()
+  await expect(hover).toHaveText('Testaussichtspunkt')
+})
+
 test('markiert Frankreich ohne Datum und behält die Marke beim Neuladen', async ({ page }) => {
   const requests: string[] = []
   page.on('request', request => requests.push(request.url()))

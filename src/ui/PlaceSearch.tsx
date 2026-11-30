@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 
 export interface SearchOption<T> {
@@ -19,6 +19,7 @@ interface SearchProps<T> {
 }
 export function PlaceSearch<T>({ label, placeholder, options, onSelect, empty }: SearchProps<T>) {
   const id = useId()
+  const inputRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [cursor, setCursor] = useState(0)
@@ -64,12 +65,18 @@ export function PlaceSearch<T>({ label, placeholder, options, onSelect, empty }:
     <div className="place-search">
       <label className="sr-only" htmlFor={id}>{label}</label>
       <div className="search-input">
-        <span aria-hidden="true" className="search-symbol" />
-        <input id={id} type="search" role="combobox" autoComplete="off" autoCorrect="off" spellCheck={false}
+        <svg className="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" />
+          <line x1="20" y1="20" x2="16.2" y2="16.2" />
+        </svg>
+        <input ref={inputRef} id={id} type="search" role="combobox" autoComplete="off" autoCorrect="off" spellCheck={false}
           placeholder={placeholder} value={query} aria-expanded={open} aria-controls={id + '-options'} aria-autocomplete="list"
           aria-activedescendant={open && active ? id + active.key : undefined}
           onFocus={() => { if (query) setOpen(true) }} onClick={() => setOpen(true)} onBlur={() => setOpen(false)}
           onChange={event => { setQuery(event.target.value); setCursor(0); setOpen(true) }} onKeyDown={keyboard} />
+        {query && <button type="button" className="search-clear" aria-label="Suche löschen"
+          onMouseDown={event => event.preventDefault()}
+          onClick={() => { setQuery(''); setCursor(0); setOpen(true); inputRef.current?.focus() }}>×</button>}
       </div>
       <div className="search-results" hidden={!open}>
         <ul id={id + '-options'} role="listbox" aria-label={label}>

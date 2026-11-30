@@ -160,7 +160,16 @@ export function App() {
   return (
     <main className="app-shell">
       <header className={'topbar' + (!journalMode ? ' is-shared' : '')}>
-        <div className="brand"><span className="brand-pin" aria-hidden="true" /><h1>TerraLog</h1></div>
+        <div className="brand">
+          <span className="brand-pin" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <polygon points="15.5 8.5 13.4 13.4 8.5 15.5 10.6 10.6 15.5 8.5" fill="currentColor" stroke="none" />
+            </svg>
+          </span>
+          <h1>TerraLog</h1>
+          <span className="brand-badge">Atlas</span>
+        </div>
         {world && journalMounted && <div className="country-search" hidden={!journalMode}>
           <PlaceSearch label="Land oder Gebiet suchen" placeholder="Land oder Gebiet suchen" options={countryOptions}
             onSelect={id => select(countryTarget(id))} empty="Kein Land oder Gebiet gefunden." />
@@ -183,6 +192,7 @@ export function App() {
       </div>}
       {world && journalMounted && <DetailLayout hidden={!journalMode} detailKey={target ? targetKey(target) : undefined} onClose={closeDetail}
             map={<WorldMap world={world} focus={focus} selected={target} visited={visited.countries} cities={activeCities}
+              visitedCities={visited.cities}
               onSelect={target => select(target)} onPick={picking ? point => { setPicked(point); setPicking(false) } : undefined} />}
             detail={country && target && <PlaceDetails key={targetKey(target)} target={target} country={country} city={city}
               state={state} revision={journal.snapshot?.revision ?? 0} visited={visited} world={world} commit={journal.commit}
@@ -201,10 +211,10 @@ export function App() {
           {loadError
             ? <><p role="alert">Die Weltkarte konnte nicht geladen werden.</p><button type="button" className="secondary"
               onClick={() => { setLoadError(false); setLoadAttempt(attempt => attempt + 1) }}>Erneut versuchen</button></>
-            : <p role="status">{world ? 'Reiselink wird geöffnet …' : 'Weltkarte wird geladen …'}</p>}
+            : <><span className="load-spinner" aria-hidden="true" /><p role="status">{world ? 'Reiselink wird geöffnet …' : 'Weltkarte wird geladen …'}</p></>}
         </section>}
       <footer className="footer">
-        <span role="status">{journalMode ? journal.saved : ''}</span>
+        <span role="status">{journalMode && journal.saved ? <span className="save-status">{journal.saved}</span> : ''}</span>
         <div className="footer-actions">
           {world && journalMode && <button type="button" className="text-button" onClick={() => setModal({ kind: 'backup' })}>Backup</button>}
           <a href={sources} target="_blank" rel="noopener noreferrer">Datenquellen</a>
