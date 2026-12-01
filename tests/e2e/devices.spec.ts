@@ -41,6 +41,7 @@ test('Smartphone: Notiz, Link, Speichern und Schließen bleiben im verkleinerten
   await expect(close).toBeInViewport({ ratio: 1 })
   expect((await close.boundingBox())!.width).toBeGreaterThanOrEqual(44)
   await close.tap()
+  await expect(page.locator('.detail-pane')).toHaveCount(0)
   await expect(search).toBeFocused()
   await expect(page.getByTestId('world-count')).toHaveText('1 / 195')
 })

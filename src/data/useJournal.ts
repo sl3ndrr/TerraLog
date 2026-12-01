@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AppStateV1, StoredStateV1 } from '../domain/types'
 import type { Validation } from '../domain/validation'
 import { DamagedJournal, journalError, openJournal, RevisionConflict } from './storage'
@@ -12,6 +12,7 @@ export function useJournal(enabled: boolean, validation: Validation | undefined)
   const [issue, setIssue] = useState<JournalNotice>()
   const [saved, setSaved] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [ready, setReady] = useState(false)
   const last = useRef<StoredStateV1 | undefined>(undefined)
   const currentStore = useRef<JournalStore | undefined>(undefined)
   const readIssue = useRef<JournalNotice | undefined>(undefined)
@@ -32,6 +33,7 @@ export function useJournal(enabled: boolean, validation: Validation | undefined)
     setIssue(problem)
   }
 
+  useLayoutEffect(() => { setReady(false) }, [enabled, validation, attempt])
   useEffect(() => {
     if (!enabled || !validation) return
     let disposed = false
@@ -56,6 +58,7 @@ export function useJournal(enabled: boolean, validation: Validation | undefined)
               readIssue.current = undefined
               setIssue(undefined)
             }
+            setReady(true)
           } catch (error) {
             if (!disposed) showIssue(error)
           }
@@ -105,5 +108,5 @@ export function useJournal(enabled: boolean, validation: Validation | undefined)
       throw error
     }
   }
-  return { snapshot, issue, saved, commit, retry: () => setAttempt(attempt => attempt + 1) }
+  return { snapshot, issue, saved, commit, writable: ready && !issue, retry: () => setAttempt(attempt => attempt + 1) }
 }

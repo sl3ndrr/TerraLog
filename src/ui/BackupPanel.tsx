@@ -39,11 +39,12 @@ interface Props {
   snapshot?: StoredStateV1
   validation: Validation
   commit: Commit
+  writable: boolean
   onClose: () => void
   theme: Theme
   onThemeChange: (theme: Theme) => void
 }
-export function BackupPanel({ snapshot, validation, commit, onClose, theme, onThemeChange }: Props) {
+export function BackupPanel({ snapshot, validation, commit, writable, onClose, theme, onThemeChange }: Props) {
   const [mode, setMode] = useState<ImportMode>('merge')
   const [staged, setStaged] = useState<{ file: BackupV1; base: StoredStateV1 }>()
   const [confirmed, setConfirmed] = useState(false)
@@ -88,7 +89,7 @@ export function BackupPanel({ snapshot, validation, commit, onClose, theme, onTh
   }
 
   async function apply() {
-    if (!staged || !comparison?.next || stale || (mode === 'replace' && !confirmed)) return
+    if (!writable || !staged || !comparison?.next || stale || (mode === 'replace' && !confirmed)) return
     const next = comparison.next
     setBusy(true)
     setError('')
@@ -114,7 +115,7 @@ export function BackupPanel({ snapshot, validation, commit, onClose, theme, onTh
     <section className="backup-import">
       <h3>Backup wiederherstellen</h3>
       <label htmlFor="terralog-backup-file">JSON-Backup auswählen</label>
-      <input id="terralog-backup-file" type="file" accept=".json,application/json" disabled={busy || !snapshot}
+      <input id="terralog-backup-file" type="file" accept=".json,application/json" disabled={busy || !writable}
         onChange={event => {
           const file = event.currentTarget.files?.[0]
           event.currentTarget.value = ''
@@ -165,7 +166,7 @@ export function BackupPanel({ snapshot, validation, commit, onClose, theme, onTh
           Vorhandenes Reisebuch durch die Datei ersetzen
         </label>}
         <div className="actions">
-          <button type="button" className="primary" disabled={busy || stale || !comparison.next || (mode === 'replace' && !confirmed)}
+          <button type="button" className="primary" disabled={busy || !writable || stale || !comparison.next || (mode === 'replace' && !confirmed)}
             onClick={() => { void apply() }}>{busy ? 'Speichert …' : mode === 'merge' ? 'Zusammenführen' : 'Jetzt überschreiben'}</button>
           <button type="button" className="secondary" disabled={busy}
             onClick={() => { setStaged(undefined); setError(''); setConfirmed(false) }}>Import abbrechen</button>
