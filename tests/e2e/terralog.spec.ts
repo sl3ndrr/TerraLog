@@ -205,7 +205,13 @@ test('erlaubt die Ortssuche, während das Reisebuch lädt, und aktiviert danach 
   const cityMode = page.getByRole('switch', { name: 'Städte erfassen' })
   await expect(cityMode).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Land als besucht markieren' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Backup', exact: true }).click()
+  const file = page.getByLabel('JSON-Backup auswählen')
+  await expect(file).toBeDisabled()
   await page.evaluate(() => { window.dispatchEvent(new Event('terralog:release-journal')) })
+  await expect(file).toBeEnabled()
+  await page.getByRole('button', { name: 'Dialog schließen' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await cityMode.click()
   await expect(cityMode).toBeChecked()
 })
@@ -432,6 +438,13 @@ async function exportBackup(page: Page) {
   return { name: result.suggestedFilename(), mimeType: 'application/json', buffer: await readFile(path!) }
 }
 
+async function selectBackup(page: Page, backup: Awaited<ReturnType<typeof exportBackup>>) {
+  const input = page.getByRole('dialog', { name: 'Datensicherung' }).getByLabel('JSON-Backup auswählen')
+  // setInputFiles can dispatch change even while the journal is loading and the input is disabled.
+  await expect(input).toBeEnabled()
+  await input.setInputFiles(backup)
+}
+
 test('stellt ein vollständiges Backup in einem leeren Profil wieder her', async ({ page, browser }) => {
   await page.goto('./')
   await land(page, 'Japan')
@@ -464,13 +477,12 @@ test('stellt ein vollständiges Backup in einem leeren Profil wieder her', async
     await restored.goto(page.url())
     await expect(restored.getByTestId('world-count')).toHaveText('0 / 195')
     await restored.getByRole('button', { name: 'Backup', exact: true }).click()
-    const file = restored.getByLabel('JSON-Backup auswählen')
-    await file.setInputFiles(exported)
+    await selectBackup(restored, exported)
     await expect(restored.getByRole('table', { name: 'Importvorschau' })).toBeVisible()
     await restored.getByRole('button', { name: 'Import abbrechen' }).click()
     const unchanged = JSON.parse((await exportBackup(restored)).buffer.toString())
     expect(unchanged.state.visits).toEqual([])
-    await file.setInputFiles(exported)
+    await selectBackup(restored, exported)
     await restored.getByRole('radio', { name: 'Überschreiben' }).check()
     const overwrite = restored.getByRole('button', { name: 'Jetzt überschreiben' })
     await expect(overwrite).toBeDisabled()
@@ -478,7 +490,7 @@ test('stellt ein vollständiges Backup in einem leeren Profil wieder her', async
     await overwrite.click()
     await expect(restored.getByText('Datensicherung übernommen.')).toBeVisible()
     for (let i = 0; i < 2; i++) {
-      await file.setInputFiles(exported)
+      await selectBackup(restored, exported)
       await restored.getByRole('button', { name: 'Zusammenführen', exact: true }).click()
       await expect(restored.getByText('Datensicherung übernommen.')).toBeVisible()
     }
@@ -491,7 +503,7 @@ test('stellt ein vollständiges Backup in einem leeren Profil wieder her', async
     await expect(restored.locator('html')).toHaveAttribute('data-theme', 'dark')
     await restoredTheme.click()
     await restored.getByRole('button', { name: 'Backup', exact: true }).click()
-    await file.setInputFiles(exported)
+    await selectBackup(restored, exported)
     await restored.getByRole('button', { name: 'Zusammenführen', exact: true }).click()
     await expect(restored.getByText('Datensicherung übernommen.')).toBeVisible()
     await restored.getByRole('button', { name: 'Dialog schließen' }).click()
@@ -720,7 +732,7 @@ test('verlangt nach einer parallelen Änderung einen neuen Importvergleich und e
   await page.getByRole('button', { name: 'Backup', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Datensicherung' })
   const file = await exportBackup(page)
-  await dialog.getByLabel('JSON-Backup auswählen').setInputFiles(file)
+  await selectBackup(page, file)
   await dialog.getByRole('radio', { name: 'Überschreiben' }).check()
   const confirmation = dialog.getByRole('checkbox', { name: 'Vorhandenes Reisebuch durch die Datei ersetzen' })
   await confirmation.check()
