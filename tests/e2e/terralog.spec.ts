@@ -4,6 +4,13 @@ import { readFile } from 'node:fs/promises'
 import type { SharePayloadV1 } from '../../src/domain/types'
 import { createValidation } from '../../src/domain/validation'
 import { encodeShare } from '../../src/share/codec'
+import { projectWorld } from '../../src/map/camera'
+
+function pauseRequests() {
+  let release = () => {}
+  const pending = new Promise<void>(resolve => { release = resolve })
+  return { pending, release }
+}
 
 async function land(page: Page, name: string) {
   const search = page.getByRole('combobox', { name: 'Land oder Gebiet suchen' })
@@ -31,7 +38,8 @@ async function addVisit(page: Page, note: string, link?: string, day = '29') {
   await form.getByLabel('Notiz', { exact: true }).fill(note)
   if (link) await form.getByLabel('Album- oder Seitenlink').fill(link)
   await form.getByRole('button', { name: 'Besuch speichern' }).click()
-  await expect(page.getByText(note, { exact: true })).toBeVisible()
+  await expect(page.getByRole('listitem').getByText(note, { exact: true })).toBeVisible()
+  await expect(page.locator('.editor-panel')).toHaveCount(0)
 }
 
 test('löscht die Suche per Tastatur und gibt den Fokus an die Eingabe zurück', async ({ page }) => {
@@ -130,6 +138,7 @@ test('blendet Japans Stadtmarker aus und wieder ein und bearbeitet einzelne Besu
   await first.getByRole('button', { name: 'Bearbeiten' }).click()
   await page.getByLabel('Notiz', { exact: true }).fill('Bearbeiteter Besuch')
   await page.getByRole('button', { name: 'Besuch speichern' }).click()
+  await expect(page.locator('.editor-panel')).toHaveCount(0)
   const edited = page.getByRole('listitem').filter({ hasText: 'Bearbeiteter Besuch' })
   await edited.getByRole('button', { name: 'Löschen', exact: true }).click()
   await edited.getByRole('button', { name: 'Besuch löschen' }).click()
@@ -163,12 +172,57 @@ test('erhält den Entwurf bei einer parallelen Änderung in einem zweiten Tab', 
   await other.getByRole('button', { name: 'Bearbeiten' }).click()
   await other.getByLabel('Notiz', { exact: true }).fill('Änderung aus Tab zwei')
   await other.getByRole('button', { name: 'Besuch speichern' }).click()
-  await expect(other.getByText('Änderung aus Tab zwei')).toBeVisible()
+  await expect(other.getByRole('listitem').getByText('Änderung aus Tab zwei')).toBeVisible()
   await page.bringToFront()
   await page.getByRole('button', { name: 'Besuch speichern' }).click()
   await expect(page.getByRole('alert')).toContainText('in einem anderen Tab geändert')
   await expect(page.getByLabel('Notiz', { exact: true })).toHaveValue('Mein offener Entwurf')
   await expect(page.getByText('Änderung aus Tab zwei', { exact: true })).toBeVisible()
+})
+
+test('hält den Dialog beim Ausblenden modal und gibt den Fokus an Backup zurück', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('./')
+  const trigger = page.getByRole('button', { name: 'Backup', exact: true })
+  await trigger.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Datensicherung' })
+  const close = dialog.getByRole('button', { name: 'Dialog schließen' })
+  const file = dialog.getByLabel('JSON-Backup auswählen')
+  await expect(file).toBeEnabled()
+  await file.press('Tab')
+  await expect(close).toBeFocused()
+  await close.press('Shift+Tab')
+  await expect(file).toBeFocused()
+  const openDuringExit = await dialog.evaluate(element => new Promise<boolean>(resolve => {
+    const observer = new MutationObserver(() => {
+      if (element.getAttribute('data-state') !== 'closing') return
+      observer.disconnect()
+      resolve(element.matches(':modal'))
+    })
+    observer.observe(element, { attributeFilter: ['data-state'] })
+    element.querySelector('button')!.click()
+  }))
+  expect(openDuringExit).toBe(true)
+  await expect(dialog).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+})
+
+test('fragt vor einem Wechsel zwischen zwei Besuchseditoren nach', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('./')
+  await land(page, 'Deutschland')
+  await addVisit(page, 'Vorhandener Besuch')
+  await page.getByRole('button', { name: 'Besuch hinzufügen' }).click()
+  const form = page.getByRole('form', { name: 'Neuer Besuch' })
+  await form.getByLabel('Notiz').fill('Neuer Entwurf')
+  const edit = page.getByRole('listitem').getByRole('button', { name: 'Bearbeiten' })
+  await edit.click()
+  const dialog = page.getByRole('dialog', { name: 'Besuchsentwurf verwerfen?' })
+  await dialog.getByRole('button', { name: 'Weiter bearbeiten' }).click()
+  await expect(form.getByLabel('Notiz')).toHaveValue('Neuer Entwurf')
+  await edit.click()
+  await dialog.getByRole('button', { name: 'Entwurf verwerfen' }).click()
+  await expect(page.getByRole('form', { name: 'Besuch bearbeiten' }).getByLabel('Notiz')).toHaveValue('Vorhandener Besuch')
 })
 
 test('zeigt den Fokus für einen Kleinstaat und unterscheidet System- und manuelles Theme', async ({ page }) => {
@@ -178,10 +232,129 @@ test('zeigt den Fokus für einen Kleinstaat und unterscheidet System- und manuel
   await expect(page.locator('[data-country-point="VA"]')).toHaveClass(/is-selected/)
   await expect(page.getByTestId('map-camera')).not.toHaveAttribute('transform', /scale\(1\)$/)
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
-  await page.getByLabel('Farbschema').selectOption('light')
+  const theme = page.getByRole('switch', { name: 'Dunkelmodus' })
+  await expect(theme).toHaveAttribute('aria-checked', 'true')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(theme).toHaveAttribute('aria-checked', 'false')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(theme).toHaveAttribute('aria-checked', 'true')
+  await theme.press('Space')
+  await expect(theme).toBeFocused()
+  await expect(theme).toHaveAttribute('aria-checked', 'false')
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
   await page.reload()
-  await expect(page.getByLabel('Farbschema')).toHaveValue('light')
+  await expect(theme).toHaveAttribute('aria-checked', 'false')
+  await page.getByRole('button', { name: 'Systemfarbschema verwenden' }).click()
+  await expect(theme).toBeFocused()
+  await expect(theme).toHaveAttribute('aria-checked', 'true')
+})
+
+test('wendet das gespeicherte Theme vor React an und startet Suche und Backup ohne Kartengeometrie', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  await page.goto('./')
+  const theme = page.getByRole('switch', { name: 'Dunkelmodus' })
+  await theme.press('Enter')
+  await expect(theme).toHaveAttribute('aria-checked', 'true')
+
+  const script = pauseRequests()
+  const geometry = pauseRequests()
+  await page.route('**/assets/*.js', async route => { await script.pending; await route.continue() })
+  await page.route('**/world.topo.json', async route => { await geometry.pending; await route.continue() })
+  try {
+    await page.reload({ waitUntil: 'commit' })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
+    await expect(page.locator('#root')).toBeEmpty()
+    script.release()
+    await land(page, 'Frankreich')
+    await expect(page.getByText('Weltkarte wird geladen …')).toBeVisible()
+    await page.getByRole('button', { name: 'Backup', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Backup exportieren' })).toBeEnabled()
+  } finally {
+    script.release()
+    geometry.release()
+  }
+  await page.getByRole('button', { name: 'Dialog schließen' }).click()
+  await expect(page.getByRole('group', { name: 'Weltkarte' })).toBeVisible()
+})
+
+test('fällt bei gesperrtem localStorage auf das Systemtheme zurück und schaltet in der Sitzung um', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get: () => { throw new DOMException('Storage disabled', 'SecurityError') },
+    })
+  })
+  await page.goto('./')
+  const theme = page.getByRole('switch', { name: 'Dunkelmodus' })
+  await expect(theme).toHaveAttribute('aria-checked', 'true')
+  await theme.click()
+  await expect(theme).toHaveAttribute('aria-checked', 'false')
+  await page.reload()
+  await expect(theme).toHaveAttribute('aria-checked', 'true')
+})
+
+test('migriert ein altes IndexedDB-Theme einmalig und ändert beim Umschalten keine Journalrevision', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Backup', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Backup exportieren' })).toBeEnabled()
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open('TerraLog:journal', 1)
+      open.onsuccess = () => resolve(open.result)
+      open.onerror = () => reject(open.error)
+    })
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('snapshots', 'readwrite')
+      transaction.objectStore('snapshots').put({
+        revision: 7, state: { version: 1, theme: 'dark', countries: [], cities: [], visits: [] },
+      }, 'current')
+      transaction.oncomplete = () => resolve()
+      transaction.onabort = () => reject(transaction.error)
+    })
+    db.close()
+    localStorage.removeItem('TerraLog:theme')
+  })
+  await page.reload()
+  const theme = page.getByRole('switch', { name: 'Dunkelmodus' })
+  await expect(theme).toHaveAttribute('aria-checked', 'true')
+  await theme.click()
+  await expect(theme).toHaveAttribute('aria-checked', 'false')
+  await land(page, 'Frankreich')
+  await page.getByRole('button', { name: 'Land als besucht markieren' }).click()
+  await expect(page.getByTestId('world-count')).toHaveText('1 / 195')
+  expect(await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open('TerraLog:journal', 1)
+      open.onsuccess = () => resolve(open.result)
+      open.onerror = () => reject(open.error)
+    })
+    try {
+      return await new Promise<number>((resolve, reject) => {
+        const read = db.transaction('snapshots').objectStore('snapshots').get('current')
+        read.onsuccess = () => resolve(read.result.revision)
+        read.onerror = () => reject(read.error)
+      })
+    } finally { db.close() }
+  })).toBe(8)
+  await page.reload()
+  await expect(theme).toHaveAttribute('aria-checked', 'false')
+})
+
+test('erreicht und öffnet einen Kartenort mit der Tastatur', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('./')
+  const map = page.getByRole('group', { name: 'Weltkarte' })
+  await expect(map.locator('[data-map-place]').first()).toBeAttached()
+  await map.press('Enter')
+  const first = await map.locator(':focus').getAttribute('aria-label')
+  await page.keyboard.press('ArrowDown')
+  const next = await map.locator(':focus').getAttribute('aria-label')
+  expect(next).toBeTruthy()
+  expect(next).not.toBe(first)
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: next!, exact: true })).toBeFocused()
 })
 
 test('öffnet dasselbe Landesdetail mit Maus, Suche und Touch und transformiert die Karte beim Zoom', async ({ page, browser }) => {
@@ -197,6 +370,15 @@ test('öffnet dasselbe Landesdetail mit Maus, Suche und Touch und transformiert 
   expect(await brazil(page).getAttribute('d')).toBe(before)
   expect(requests.length).toBe(baseline)
   await page.getByRole('button', { name: 'Weltansicht' }).click()
+  await expect(page.getByTestId('map-camera')).toHaveAttribute('transform', /scale\(1\)$/)
+  const map = (await page.getByRole('group', { name: 'Weltkarte' }).boundingBox())!
+  const paris = projectWorld(map)([2.3522, 48.8566])!
+  await page.mouse.click(map.x + paris[0], map.y + paris[1])
+  await expect(page.getByRole('heading', { name: 'Frankreich', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Detail schließen' }).click()
+  await expect(page.locator('.detail-pane')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Weltansicht' }).click()
+  await expect(page.getByTestId('map-camera')).toHaveAttribute('transform', /scale\(1\)$/)
   await brazil(page).click()
   await expect(page.getByRole('heading', { name: 'Brasilien' })).toBeVisible()
   await page.getByRole('button', { name: 'Detail schließen' }).click()
@@ -236,13 +418,17 @@ test('stellt ein vollständiges Backup in einem leeren Profil wieder her', async
   await page.getByRole('button', { name: '← Japan' }).click()
   await mode.click()
   await expect(mode).not.toBeChecked()
-  await page.getByLabel('Farbschema').selectOption('dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  const theme = page.getByRole('switch', { name: 'Dunkelmodus' })
+  await expect(theme).toHaveAttribute('aria-checked', 'false')
+  await theme.click()
+  await expect(theme).toHaveAttribute('aria-checked', 'true')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await page.getByRole('button', { name: 'Backup', exact: true }).click()
   const exported = await exportBackup(page)
   expect(exported.name).toMatch(/^terralog-backup-\d{4}-\d{2}-\d{2}\.json$/)
 
-  const restoredContext = await browser.newContext()
+  const restoredContext = await browser.newContext({ colorScheme: 'light' })
   try {
     const restored = await restoredContext.newPage()
     await restored.goto(page.url())
@@ -269,6 +455,18 @@ test('stellt ein vollständiges Backup in einem leeren Profil wieder her', async
     const roundtrip = JSON.parse((await exportBackup(restored)).buffer.toString())
     expect(roundtrip.state).toEqual(JSON.parse(exported.buffer.toString()).state)
     await restored.getByRole('button', { name: 'Dialog schließen' }).click()
+    await expect(restored.getByRole('dialog')).toHaveCount(0)
+    const restoredTheme = restored.getByRole('switch', { name: 'Dunkelmodus' })
+    await expect(restoredTheme).toHaveAttribute('aria-checked', 'true')
+    await expect(restored.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await restoredTheme.click()
+    await restored.getByRole('button', { name: 'Backup', exact: true }).click()
+    await file.setInputFiles(exported)
+    await restored.getByRole('button', { name: 'Zusammenführen', exact: true }).click()
+    await expect(restored.getByText('Datensicherung übernommen.')).toBeVisible()
+    await restored.getByRole('button', { name: 'Dialog schließen' }).click()
+    await expect(restored.getByRole('dialog')).toHaveCount(0)
+    await expect(restoredTheme).toHaveAttribute('aria-checked', 'false')
     await land(restored, 'Japan')
     await expect(restored.getByRole('switch', { name: 'Städte erfassen' })).not.toBeChecked()
     await expect(restored.locator('.city-marker')).toHaveCount(0)
@@ -439,7 +637,8 @@ test('lädt eine externe Vorschau erst nach Aktivierung und behält bei XFO und 
   expect(previewBounds.x).toBeGreaterThanOrEqual(mapBounds.x + mapBounds.width - 1)
   await expect(frame).toHaveCount(0)
   expect(opened).toEqual([])
-  await load.click()
+  await load.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Linkvorschau' })).toBeFocused()
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
   await expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer')
   await expect(page.frameLocator('iframe').getByRole('heading', { name: 'Kontrollierte Vorschau /embed' })).toBeVisible()
@@ -454,8 +653,9 @@ test('lädt eine externe Vorschau erst nach Aktivierung und behält bei XFO und 
     await expect(frame).toHaveAttribute('src', root + path.slice(1))
     const direct = page.getByRole('link', { name: 'Direkt in neuem Tab öffnen' })
     await expect(direct).toHaveAttribute('href', root + path.slice(1))
-    await page.getByRole('button', { name: 'Vorschau fehlt?' }).click()
+    await page.getByRole('button', { name: 'Vorschau fehlt?' }).press('Enter')
     await expect(frame).toHaveCount(0)
+    await expect(direct).toBeFocused()
     const popup = context.waitForEvent('page')
     await direct.click()
     const openedTab = await popup

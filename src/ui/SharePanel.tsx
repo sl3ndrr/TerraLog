@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { WorldData } from '../data/catalog'
+import type { CountryCatalog } from '../data/catalog'
 import { formatDate, sortVisits } from '../domain/journal'
 import type { AppStateV1, CountryDefinition, SharedPlaceV1, SharedVisitV1, SharePayloadV1, Visit } from '../domain/types'
 import { validationMessage } from '../domain/validation'
@@ -19,7 +19,7 @@ interface Choice {
 
 interface ComposerProps {
   request: ShareRequest
-  world: WorldData
+  world: CountryCatalog
   country: CountryDefinition
   state: AppStateV1
   onClose: () => void
@@ -36,6 +36,7 @@ export function ShareComposer({ request, world, country, state, onClose, onOpen 
   const [result, setResult] = useState<{ payload: SharePayloadV1; url?: string; error?: string }>()
   const [manual, setManual] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [previewAddress, setPreviewAddress] = useState<string>()
   const selectedCount = choices.filter(choice => choice.selected).length
   const built = useMemo(() => {
     const selected = choices.filter(choice => choice.selected)
@@ -84,7 +85,8 @@ export function ShareComposer({ request, world, country, state, onClose, onOpen 
     }
   }
 
-  return <Dialog title={request.kind === 'visit' ? 'Besuch teilen' : 'Landes-Highlight teilen'} onClose={onClose}>
+  return <Dialog title={request.kind === 'visit' ? 'Besuch teilen' : 'Landes-Highlight teilen'} closing={!!previewAddress}
+    onClose={() => { if (previewAddress) onOpen(previewAddress); else onClose() }}>
     <p className="share-privacy-note">Jede Person mit dem vollständigen Link kann die ausgewählten Inhalte lesen und weitergeben.</p>
     <div className="share-place-header">
       <p className="share-place-title">{country.name}</p>
@@ -125,7 +127,7 @@ export function ShareComposer({ request, world, country, state, onClose, onOpen 
       {url && <a className="button-link secondary" href={url} onClick={event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
         event.preventDefault()
-        onOpen(url)
+        setPreviewAddress(url)
       }}>Geteilte Ansicht</a>}
     </div>
     {copied && <p role="status" className="status-banner">Link kopiert.</p>}

@@ -3,6 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (() => {
+        let preference
+        try { preference = localStorage.getItem('TerraLog:theme') } catch {}
+        const theme = preference === 'light' || preference === 'dark'
+          ? preference
+          : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        document.documentElement.dataset.theme = theme
+        document.documentElement.style.colorScheme = theme
+      })()
+    </script>
     <meta http-equiv="x-dns-prefetch-control" content="off" />
     <meta name="description" content="TerraLog ist dein lokales Reisebuch auf einer interaktiven Weltkarte." />
     <link rel="icon" href="data:," />

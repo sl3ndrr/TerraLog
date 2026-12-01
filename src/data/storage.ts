@@ -76,7 +76,7 @@ async function openVersionOne(): Promise<IDBPDatabase<JournalDB>> {
   }
 }
 
-export async function openJournal(validation: Validation, onExternalChange: () => void = () => {}): Promise<JournalStore> {
+export async function openJournal(validation: Validation, onExternalChange: (revision: number) => void = () => {}): Promise<JournalStore> {
   const db = await openVersionOne()
   if (!db.objectStoreNames.contains(storeName)) {
     db.close()
@@ -85,7 +85,9 @@ export async function openJournal(validation: Validation, onExternalChange: () =
   let channel: BroadcastChannel | undefined
   try {
     channel = new BroadcastChannel(JOURNAL_DB)
-    channel.addEventListener('message', onExternalChange)
+    channel.addEventListener('message', event => {
+      if (Number.isSafeInteger(event.data) && event.data >= 0) onExternalChange(event.data)
+    })
   } catch {
     // Window focus also refreshes the journal when channels are unavailable.
   }
