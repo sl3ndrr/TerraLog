@@ -180,6 +180,36 @@ test('erhält den Entwurf bei einer parallelen Änderung in einem zweiten Tab', 
   await expect(page.getByText('Änderung aus Tab zwei', { exact: true })).toBeVisible()
 })
 
+test('erlaubt die Ortssuche, während das Reisebuch lädt, und aktiviert danach Schreibaktionen', async ({ page }) => {
+  await page.addInitScript(() => {
+    let resume = () => {}
+    const journalReady = new Promise<void>(resolve => { resume = resolve })
+    window.addEventListener('terralog:release-journal', resume, { once: true })
+
+    const register = EventTarget.prototype.addEventListener
+    EventTarget.prototype.addEventListener = function (type, listener, options) {
+      if (!(this instanceof IDBOpenDBRequest) || type !== 'success' || !listener) {
+        register.call(this, type, listener, options)
+        return
+      }
+      register.call(this, type, event => {
+        void journalReady.then(() => {
+          if (typeof listener === 'function') listener.call(this, event)
+          else listener.handleEvent(event)
+        })
+      }, options)
+    }
+  })
+  await page.goto('./')
+  await land(page, 'Japan')
+  const cityMode = page.getByRole('switch', { name: 'Städte erfassen' })
+  await expect(cityMode).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Land als besucht markieren' })).toBeDisabled()
+  await page.evaluate(() => { window.dispatchEvent(new Event('terralog:release-journal')) })
+  await cityMode.click()
+  await expect(cityMode).toBeChecked()
+})
+
 test('hält den Dialog beim Ausblenden modal und gibt den Fokus an Backup zurück', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('./')

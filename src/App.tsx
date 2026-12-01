@@ -145,11 +145,11 @@ export function App() {
     } else action()
   }, [])
 
-  const select = useCallback((next: Target, city?: SavedCity) => {
+  const select = useCallback((next: Target, city?: SavedCity, opener?: HTMLInputElement | null) => {
     if (selected && sameTarget(selected, next)) return
     guardDraft(() => {
       if (!selected) {
-        const active = document.activeElement
+        const active = opener ?? document.activeElement
         returnFocus.current = active instanceof HTMLElement || active instanceof SVGElement ? active : null
       }
       setSelected(next)
@@ -159,22 +159,31 @@ export function App() {
     })
   }, [guardDraft, selected])
 
+  const restoreDetailFocus = useCallback(() => {
+    const active = document.activeElement
+    // Keep an intentional focus change to a control outside the drawer.
+    if (active && active !== document.body && active !== document.documentElement && active.isConnected
+      && !active.closest('.detail-pane, [hidden], [inert]')) return
+    const targets = [
+      returnFocus.current,
+      document.querySelector<SVGSVGElement>('.world-map'),
+      document.querySelector<HTMLInputElement>('.country-search input'),
+    ]
+    for (const target of targets) {
+      if (!target?.isConnected || target === document.body || target.closest('[hidden], [inert]')) continue
+      target.focus({ preventScroll: true })
+      if (document.activeElement === target) break
+    }
+  }, [])
+
   const closeDetail = useCallback(() => guardDraft(() => {
+    // Restore in the original interaction while WebKit can still focus a text input.
+    restoreDetailFocus()
     setSelected(null)
     setCandidate(undefined)
     setPicking(false)
     setPicked(undefined)
-  }), [guardDraft])
-
-  function restoreDetailFocus() {
-    requestAnimationFrame(() => {
-      if (document.activeElement !== document.body) return
-      const previous = returnFocus.current
-      if (previous?.isConnected && previous !== document.body) previous.focus({ preventScroll: true })
-      else (document.querySelector<SVGSVGElement>('.world-map')
-        ?? document.querySelector<HTMLInputElement>('.country-search input'))?.focus({ preventScroll: true })
-    })
-  }
+  }), [guardDraft, restoreDetailFocus])
 
   const pick = useCallback((point: Coordinates) => { setPicked(point); setPicking(false) }, [])
 
@@ -212,7 +221,7 @@ export function App() {
         </div>
         {world && journalMounted && <div className="country-search" hidden={!journalMode}>
           <PlaceSearch label="Land oder Gebiet suchen" placeholder="Land oder Gebiet suchen" options={countryOptions}
-            onSelect={id => select(countryTarget(id))} empty="Kein Land oder Gebiet gefunden." />
+            onSelect={(id, input) => select(countryTarget(id), undefined, input)} empty="Kein Land oder Gebiet gefunden." />
         </div>}
         {journalMounted && <div className="tools" hidden={!journalMode}>
           {world && <Progress countries={world.countries} visited={visited.countries} />}
@@ -234,7 +243,8 @@ export function App() {
               visitedCities={visited.cities}
               onSelect={select} onPick={picking ? pick : undefined} /> : mapFallback}
             detail={country && target && <PlaceDetails key={targetKey(target)} target={target} country={country} city={city}
-              state={state} revision={journal.snapshot?.revision ?? 0} visited={visited} world={world} commit={journal.commit}
+              state={state} revision={journal.snapshot?.revision ?? 0} visited={visited} world={world}
+              commit={journal.commit} writable={journal.writable}
               guardDraft={guardDraft} onDraftChange={onDraftChange} onEditingChange={setEditing}
               onCountry={() => select(countryTarget(country.id))} onCity={city => select(cityTarget(city), city)}
               onPick={enabled => { if (enabled) setPicked(undefined); setPicking(enabled) }} picked={picked} picking={picking}
@@ -262,7 +272,8 @@ export function App() {
         </div>
       </footer>
       {world && journalMode && modal?.kind === 'backup' && <BackupPanel snapshot={journal.snapshot}
-        validation={world.validation} commit={journal.commit} theme={theme.preference} onThemeChange={theme.setPreference}
+        validation={world.validation} commit={journal.commit} writable={journal.writable}
+        theme={theme.preference} onThemeChange={theme.setPreference}
         onClose={() => setModal(undefined)} />}
       {world && journalMode && modal?.kind === 'share' && <ShareComposer request={modal.request}
         country={modal.country} state={state} world={world} onClose={() => setModal(undefined)}

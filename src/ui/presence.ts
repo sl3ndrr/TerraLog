@@ -43,6 +43,7 @@ export function useExit(ref: RefObject<Element | null>, closing: boolean, finish
 export function usePresence<T>(value: T | undefined, ref: RefObject<Element | null>, onExited?: () => void) {
   const last = useRef(value)
   const [present, setPresent] = useState(value !== undefined)
+  const wasPresent = useRef(present)
   useLayoutEffect(() => {
     if (value !== undefined) {
       last.current = value
@@ -50,9 +51,11 @@ export function usePresence<T>(value: T | undefined, ref: RefObject<Element | nu
     }
   }, [value])
   const closing = value === undefined && present
-  useExit(ref, closing, () => {
-    setPresent(false)
-    onExited?.()
-  })
+  useExit(ref, closing, () => setPresent(false))
+  useLayoutEffect(() => {
+    const exited = wasPresent.current && !present && value === undefined
+    wasPresent.current = present
+    if (exited) onExited?.()
+  }, [onExited, present, value])
   return { value: value ?? (present ? last.current : undefined), closing }
 }

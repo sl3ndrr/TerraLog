@@ -9,11 +9,12 @@ type VisitInput = Pick<Visit, 'date' | 'note' | 'link'>
 interface VisitEditorProps {
   initial?: Visit
   revision: number
+  writable: boolean
   onSave: (entry: VisitInput, revision: number) => Promise<void>
   onCancel: () => void
   onDraftChange: (dirty: boolean, busy: boolean) => void
 }
-export function VisitEditor({ initial, revision, onSave, onCancel, onDraftChange }: VisitEditorProps) {
+export function VisitEditor({ initial, revision, writable, onSave, onCancel, onDraftChange }: VisitEditorProps) {
   const id = useId()
   const heading = useRef<HTMLHeadingElement>(null)
   const [expected, setExpected] = useState(revision)
@@ -42,6 +43,7 @@ export function VisitEditor({ initial, revision, onSave, onCancel, onDraftChange
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!writable || busy) return
     const result = visitFields.safeParse({ date, note, link: link.trim() || null })
     if (!result.success) {
       setStatus({ message: validationMessage(result.error) })
@@ -94,7 +96,7 @@ export function VisitEditor({ initial, revision, onSave, onCancel, onDraftChange
         Aktuelle Revision übernehmen, Entwurf behalten
       </button>}
       <div className="actions editor-actions">
-        <button type="submit" className="primary" disabled={busy}>{busy ? 'Speichert …' : 'Besuch speichern'}</button>
+        <button type="submit" className="primary" disabled={busy || !writable}>{busy ? 'Speichert …' : 'Besuch speichern'}</button>
         <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Abbrechen</button>
         {status && <button type="button" className="secondary" onClick={() => { void copy() }}>Entwurf kopieren</button>}
       </div>

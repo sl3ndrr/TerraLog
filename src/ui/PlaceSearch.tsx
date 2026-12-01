@@ -15,7 +15,7 @@ interface SearchProps<T> {
   label: string
   placeholder: string
   options: SearchOption<T>[]
-  onSelect: (value: T) => void
+  onSelect: (value: T, input: HTMLInputElement | null) => void
   empty: string
 }
 export function PlaceSearch<T>({ label, placeholder, options, onSelect, empty }: SearchProps<T>) {
@@ -43,7 +43,7 @@ export function PlaceSearch<T>({ label, placeholder, options, onSelect, empty }:
     setOpen(false)
     setQuery('')
     setCursor(0)
-    onSelect(option.value)
+    onSelect(option.value, inputRef.current)
   }
 
   function keyboard(event: KeyboardEvent<HTMLInputElement>) {

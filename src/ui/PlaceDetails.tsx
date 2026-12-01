@@ -22,6 +22,7 @@ interface Props {
   city: SavedCity | undefined
   visited: ReturnType<typeof visitedPlaces>
   commit: Commit
+  writable: boolean
   onCountry: () => void
   onCity: (city: SavedCity) => void
   onPick: (enabled: boolean) => void
@@ -33,10 +34,11 @@ interface Props {
   onEditingChange: (editing: boolean) => void
 }
 
-function OwnPlace({ country, picked, picking, onPick, onSave, onCancel }: {
+function OwnPlace({ country, picked, picking, writable, onPick, onSave, onCancel }: {
   country: CountryDefinition
   picked: Coordinates | undefined
   picking: boolean
+  writable: boolean
   onPick: (enabled: boolean) => void
   onSave: (city: SavedCity) => Promise<void>
   onCancel: () => void
@@ -54,6 +56,7 @@ function OwnPlace({ country, picked, picking, onPick, onSave, onCancel }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!writable || busy) return
     const point = pointSchema.safeParse({ lon: Number(lon), lat: Number(lat) })
     const validName = nameSchema.safeParse(name.trim())
     if (!validName.success || !point.success) {
@@ -91,7 +94,7 @@ function OwnPlace({ country, picked, picking, onPick, onSave, onCancel }: {
         readOnly onFocus={event => event.currentTarget.select()} />
     </details>}
     <div className="actions">
-      <button className="primary" disabled={busy}>Ort speichern</button>
+      <button className="primary" disabled={busy || !writable}>Ort speichern</button>
       <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Abbrechen</button>
     </div>
   </form>
@@ -144,7 +147,7 @@ function CityPicker({ world, country, saved, onCity, onOwn }: {
   </div>
 }
 
-export function PlaceDetails({ state, revision, world, country, target, city, visited, commit,
+export function PlaceDetails({ state, revision, world, country, target, city, visited, commit, writable,
   onCountry, onCity, onPick, picked, picking, onShare, guardDraft, onDraftChange, onEditingChange }: Props) {
   const [search, setSearch] = useState(false)
   const [own, setOwn] = useState(false)
@@ -163,11 +166,9 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
   const editTrigger = useRef<HTMLElement | null>(null)
   const editorPanel = useRef<HTMLDivElement>(null)
   const editorPresence = usePresence(editor ?? undefined, editorPanel, () => {
-    requestAnimationFrame(() => {
-      if (document.activeElement !== document.body) return
-      if (editTrigger.current?.isConnected) editTrigger.current.focus()
-      else add.current?.focus()
-    })
+    if (document.activeElement && document.activeElement !== document.body) return
+    const trigger = editTrigger.current?.isConnected ? editTrigger.current : add.current
+    trigger?.focus({ preventScroll: true })
   })
   const editorVisible = editorPresence.value !== undefined
   useLayoutEffect(() => {
@@ -175,6 +176,7 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
     return () => { onEditingChange(false) }
   }, [editorVisible, onEditingChange])
   const editable = !city || cityMode
+  const writeDisabled = busy || !writable
 
   async function perform(action: () => Promise<unknown>) {
     setBusy(true)
@@ -199,7 +201,7 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
     {error && <p role="alert" className="form-error">{error}</p>}
     <div className="place-primary-actions">
       {!editable ? <p className="muted">Städte erfassen ist für {country.name} ausgeschaltet.</p> : (
-        <button type="button" className={explicit ? 'secondary' : 'primary'} disabled={busy}
+        <button type="button" className={explicit ? 'secondary' : 'primary'} disabled={writeDisabled}
           onClick={() => { void perform(() => commit(current => city
             ? markCity(current, city, !explicit) : updateCountry(current, country.id, { marked: !explicit }))) }}>
           {explicit ? 'Markierung entfernen' : city ? 'Stadt als besucht markieren' : 'Land als besucht markieren'}
@@ -212,7 +214,7 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
       <div className="city-section-card">
         <label className="switch-row">
           <span><strong>Städte erfassen</strong><small>{cityVisits} {cityVisits === 1 ? 'Stadtbesuch' : 'Stadtbesuche'}</small></span>
-          <input type="checkbox" role="switch" aria-label="Städte erfassen" checked={cityMode} disabled={busy}
+          <input type="checkbox" role="switch" aria-label="Städte erfassen" checked={cityMode} disabled={writeDisabled}
             onChange={event => {
               const checked = event.target.checked
               if (!checked) { setSearch(false); setOwn(false); onPick(false) }
@@ -221,7 +223,7 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
         </label>
         {cityMode && !search && !own && <button type="button" className="secondary" onClick={() => setSearch(true)}>Stadtauswahl öffnen</button>}
         {cityMode && search && !own && <CityPicker world={world} country={country} saved={countryCities} onCity={onCity} onOwn={() => setOwn(true)} />}
-        {cityMode && own && <OwnPlace country={country} picked={picked} picking={picking} onPick={onPick}
+        {cityMode && own && <OwnPlace country={country} picked={picked} picking={picking} writable={writable} onPick={onPick}
           onSave={async city => {
             await commit(current => rememberCity(current, city), revision)
             onCity(city)
@@ -241,14 +243,14 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
         <h3>Tagebuch</h3>
         {visits.length > 0 && <span className="count-pill">{visits.length}</span>}
       </div>
-      {editable && !editorVisible && <button type="button" ref={add} className="secondary" onClick={event => {
+      {editable && !editorVisible && <button type="button" ref={add} className="secondary" disabled={!writable} onClick={event => {
         editTrigger.current = event.currentTarget
         setEditor('new')
       }}>Besuch hinzufügen</button>}
       {editorPresence.value !== undefined && <div ref={editorPanel} className="editor-panel motion-panel"
         inert={editorPresence.closing} data-state={editorPresence.closing ? 'closing' : 'open'}>
         <VisitEditor key={editorPresence.value === 'new' ? 'new' : editorPresence.value.id}
-          initial={editorPresence.value === 'new' ? undefined : editorPresence.value} revision={revision}
+          initial={editorPresence.value === 'new' ? undefined : editorPresence.value} revision={revision} writable={writable}
           onDraftChange={onDraftChange}
           onSave={async (fields, expected) => {
             const id = editor === 'new' || editor === null ? crypto.randomUUID() : editor.id
@@ -285,7 +287,7 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
           {deletion?.id === visit.id && <div className="inline-notice">
             <p>Diesen Besuch löschen?</p>
             <div className="actions">
-              <button type="button" className="danger" disabled={busy} onClick={() => { void perform(async () => {
+              <button type="button" className="danger" disabled={writeDisabled} onClick={() => { void perform(async () => {
                 await commit(current => removeVisit(current, visit.id), deletion.revision)
                 if (editor !== 'new' && editor?.id === visit.id) setEditor(null)
                 setDeletion(undefined)
