@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { loadCities } from '../data/catalog'
-import type { WorldData } from '../data/catalog'
+import type { CountryCatalog } from '../data/catalog'
 import { journalError } from '../data/storage'
 import type { Commit } from '../data/useJournal'
 import { formatDate, markCity, rememberCity, removeVisit, saveVisit, tracking, updateCountry, visitsFor, visitedPlaces } from '../domain/journal'
@@ -11,11 +11,12 @@ import { DirectLink } from './LinkPreview'
 import { PlaceSearch } from './PlaceSearch'
 import type { ShareRequest } from './SharePanel'
 import { VisitEditor } from './VisitEditor'
+import { usePresence } from './presence'
 
 interface Props {
   state: AppStateV1
   revision: number
-  world: WorldData
+  world: CountryCatalog
   country: CountryDefinition
   target: Target
   city: SavedCity | undefined
@@ -27,6 +28,9 @@ interface Props {
   picked: Coordinates | undefined
   picking: boolean
   onShare: (request: ShareRequest, trigger: HTMLElement) => void
+  guardDraft: (action: () => void) => void
+  onDraftChange: (dirty: boolean, busy: boolean) => void
+  onEditingChange: (editing: boolean) => void
 }
 
 function OwnPlace({ country, picked, picking, onPick, onSave, onCancel }: {
@@ -94,7 +98,7 @@ function OwnPlace({ country, picked, picking, onPick, onSave, onCancel }: {
 }
 
 function CityPicker({ world, country, saved, onCity, onOwn }: {
-  world: WorldData; country: CountryDefinition; saved: SavedCity[]
+  world: CountryCatalog; country: CountryDefinition; saved: SavedCity[]
   onCity: (city: SavedCity) => void; onOwn: () => void
 }) {
   const [request, setRequest] = useState(0)
@@ -141,7 +145,7 @@ function CityPicker({ world, country, saved, onCity, onOwn }: {
 }
 
 export function PlaceDetails({ state, revision, world, country, target, city, visited, commit,
-  onCountry, onCity, onPick, picked, picking, onShare }: Props) {
+  onCountry, onCity, onPick, picked, picking, onShare, guardDraft, onDraftChange, onEditingChange }: Props) {
   const [search, setSearch] = useState(false)
   const [own, setOwn] = useState(false)
   const [editor, setEditor] = useState<Visit | 'new' | null>(null)
@@ -157,6 +161,19 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
   const countryCities = useMemo(() => state.cities.filter(place => place.countryId === country.id), [state.cities, country.id])
   const add = useRef<HTMLButtonElement>(null)
   const editTrigger = useRef<HTMLElement | null>(null)
+  const editorPanel = useRef<HTMLDivElement>(null)
+  const editorPresence = usePresence(editor ?? undefined, editorPanel, () => {
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return
+      if (editTrigger.current?.isConnected) editTrigger.current.focus()
+      else add.current?.focus()
+    })
+  })
+  const editorVisible = editorPresence.value !== undefined
+  useLayoutEffect(() => {
+    onEditingChange(editorVisible)
+    return () => { onEditingChange(false) }
+  }, [editorVisible, onEditingChange])
   const editable = !city || cityMode
 
   async function perform(action: () => Promise<unknown>) {
@@ -167,14 +184,6 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
     } finally {
       setBusy(false)
     }
-  }
-
-  function closeEditor() {
-    setEditor(null)
-    requestAnimationFrame(() => {
-      if (editTrigger.current?.isConnected) editTrigger.current.focus()
-      else add.current?.focus()
-    })
   }
 
   return <>
@@ -232,18 +241,23 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
         <h3>Tagebuch</h3>
         {visits.length > 0 && <span className="count-pill">{visits.length}</span>}
       </div>
-      {editable && editor === null && <button type="button" ref={add} className="secondary" onClick={event => {
+      {editable && !editorVisible && <button type="button" ref={add} className="secondary" onClick={event => {
         editTrigger.current = event.currentTarget
         setEditor('new')
       }}>Besuch hinzufügen</button>}
-      {editor !== null && <VisitEditor key={editor === 'new' ? editor : editor.id}
-        initial={editor === 'new' ? undefined : editor} revision={revision}
-        onSave={async (fields, expected) => {
-          const id = editor === 'new' ? crypto.randomUUID() : editor.id
-          if (!editable) throw new Error('Aktiviere zuerst den Stadtmodus für dieses Land.')
-          await commit(current => saveVisit(current, { id, target, ...fields }, city), expected)
-          closeEditor()
-        }} onCancel={closeEditor} />}
+      {editorPresence.value !== undefined && <div ref={editorPanel} className="editor-panel motion-panel"
+        inert={editorPresence.closing} data-state={editorPresence.closing ? 'closing' : 'open'}>
+        <VisitEditor key={editorPresence.value === 'new' ? 'new' : editorPresence.value.id}
+          initial={editorPresence.value === 'new' ? undefined : editorPresence.value} revision={revision}
+          onDraftChange={onDraftChange}
+          onSave={async (fields, expected) => {
+            const id = editor === 'new' || editor === null ? crypto.randomUUID() : editor.id
+            if (!editable) throw new Error('Aktiviere zuerst den Stadtmodus für dieses Land.')
+            await commit(current => saveVisit(current, { id, target, ...fields }, city), expected)
+            onDraftChange(false, false)
+            setEditor(null)
+          }} onCancel={() => guardDraft(() => setEditor(null))} />
+      </div>}
       {visits.length > 0 && <ol className="visit-list">
         {visits.map(visit => <li key={visit.id}>
           <strong className="visit-date-badge">{formatDate(visit.date)}</strong>
@@ -252,10 +266,18 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
           <div className="visit-card-actions">
             {editable && deletion?.id !== visit.id && <>
               <button type="button" className="text-button" onClick={event => {
-                editTrigger.current = event.currentTarget
-                setEditor(visit)
+                if (editor !== 'new' && editor?.id === visit.id) return
+                const trigger = event.currentTarget
+                guardDraft(() => {
+                  editTrigger.current = trigger
+                  setEditor(visit)
+                })
               }}>Bearbeiten</button>
-              <button type="button" className="text-button" onClick={() => setDeletion({ id: visit.id, revision })}>Löschen</button>
+              <button type="button" className="text-button" onClick={() => {
+                const confirm = () => setDeletion({ id: visit.id, revision })
+                if (editor !== 'new' && editor?.id === visit.id) guardDraft(() => { setEditor(null); confirm() })
+                else confirm()
+              }}>Löschen</button>
             </>}
             <button type="button" className="text-button" onClick={event =>
               onShare({ kind: 'visit', visit }, event.currentTarget)}>Besuch teilen</button>
@@ -265,7 +287,7 @@ export function PlaceDetails({ state, revision, world, country, target, city, vi
             <div className="actions">
               <button type="button" className="danger" disabled={busy} onClick={() => { void perform(async () => {
                 await commit(current => removeVisit(current, visit.id), deletion.revision)
-                if (editor !== 'new' && editor?.id === visit.id) closeEditor()
+                if (editor !== 'new' && editor?.id === visit.id) setEditor(null)
                 setDeletion(undefined)
               }) }}>Besuch löschen</button>
               <button type="button" className="secondary" onClick={() => setDeletion(undefined)}>Abbrechen</button>

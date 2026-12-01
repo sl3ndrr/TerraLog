@@ -2,8 +2,10 @@ import { geoEqualEarth, geoPath } from 'd3-geo'
 import { zoomIdentity } from 'd3-zoom'
 import type { Feature, MultiPolygon, Polygon } from 'geojson'
 import type { GeoProjection } from 'd3-geo'
+import type { Selection } from 'd3-selection'
 import type { LandProperties } from '../data/catalog'
 import type { Coordinates, CountryDefinition } from '../domain/types'
+import { reducedMotionQuery } from '../ui/presence'
 
 export interface MapSize { width: number; height: number }
 export interface MapFocus {
@@ -13,6 +15,14 @@ export interface MapFocus {
   zoom?: number
 }
 export type Area = Feature<Polygon | MultiPolygon, LandProperties>
+export const cameraDuration = 240
+type MapSelection = Selection<SVGSVGElement, unknown, null, undefined>
+
+export function moveCamera(selection: MapSelection, update: (camera: MapSelection | ReturnType<MapSelection['transition']>) => void) {
+  selection.interrupt()
+  if (matchMedia(reducedMotionQuery).matches) update(selection)
+  else update(selection.transition().duration(cameraDuration).ease(time => 1 - (1 - time) ** 3))
+}
 
 export function projectWorld({ width, height }: MapSize) {
   const padding = Math.min(18, Math.min(width, height) * 0.06)
@@ -40,4 +50,16 @@ export function focusCamera(focus: MapFocus, size: MapSize, projection: GeoProje
   const scale = Math.min(size.width * 0.66 / w, size.height * 0.68 / h)
   if (scale > 32 || focus.country.worldPoint) return centeredCamera(x, y, Math.min(32, Math.max(scale, focus.country.focusZoom)), size)
   return centeredCamera(center[0], center[1], scale, size)
+}
+
+export function fitFocusCamera(focus: MapFocus, size: MapSize, visibleWidth: number, projection: GeoProjection, area?: Area) {
+  if (visibleWidth <= 0 || visibleWidth >= size.width) return focusCamera(focus, size, projection, area)
+  const visibleSize = { width: visibleWidth, height: size.height }
+  const visibleProjection = projectWorld(visibleSize)
+  const camera = focusCamera(focus, visibleSize, visibleProjection, area)
+  // Fit to the space beside the drawer while drawing on the full-width SVG.
+  const center = visibleProjection.invert!(camera.invert([visibleWidth / 2, size.height / 2]))!
+  const [x, y] = projection(center)!
+  const scale = Math.max(1, Math.min(32, camera.k * visibleProjection.scale() / projection.scale()))
+  return zoomIdentity.translate(visibleWidth / 2 - x * scale, size.height / 2 - y * scale).scale(scale)
 }

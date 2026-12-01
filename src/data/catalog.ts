@@ -22,10 +22,9 @@ const topology = z.object({
 
 export type LandProperties = z.infer<typeof properties>
 export type WorldGeometry = FeatureCollection<Polygon | MultiPolygon, LandProperties>
-export interface WorldData {
+export interface CountryCatalog {
   countries: CountryDefinition[]
   byId: ReadonlyMap<CountryId, CountryDefinition>
-  geometry: WorldGeometry
   validation: ReturnType<typeof createValidation>
 }
 
@@ -36,11 +35,22 @@ async function readAsset(path: string): Promise<unknown> {
   return response.json()
 }
 
-let worldRequest: Promise<WorldData> | undefined
-export function loadWorld() {
-  worldRequest ??= Promise.all([readAsset('countries.json'), readAsset('world.topo.json')]).then(([rawCountries, rawMap]) => {
-    const countries = catalogSchema.parse(rawCountries)
+let catalogRequest: Promise<CountryCatalog> | undefined
+export function loadCatalog() {
+  catalogRequest ??= readAsset('countries.json').then(raw => {
+    const countries = catalogSchema.parse(raw)
     const byId = new Map(countries.map(country => [country.id, country]))
+    return { countries, byId, validation: createValidation(new Set(byId.keys())) }
+  }).catch(error => {
+    catalogRequest = undefined
+    throw error
+  })
+  return catalogRequest
+}
+
+let geometryRequest: Promise<WorldGeometry> | undefined
+export function loadGeometry() {
+  geometryRequest ??= Promise.all([loadCatalog(), readAsset('world.topo.json')]).then(([{ byId }, rawMap]) => {
     const topo = topology.parse(rawMap)
     for (const shape of topo.objects.countries.geometries) {
       const code = shape.properties.countryId
@@ -49,17 +59,16 @@ export function loadWorld() {
         throw new Error('Weltgeometrie enthält eine ungültige Referenz.')
       }
     }
-    const geometry = feature(topo, topo.objects.countries) as WorldGeometry
-    return { countries, byId, geometry, validation: createValidation(new Set(byId.keys())) }
+    return feature(topo, topo.objects.countries) as WorldGeometry
   }).catch(error => {
-    worldRequest = undefined
+    geometryRequest = undefined
     throw error
   })
-  return worldRequest
+  return geometryRequest
 }
 
 const cityRequests = new Map<CountryId, Promise<CityPackV1>>()
-export function loadCities(world: WorldData, countryId: CountryId): Promise<CityPackV1> {
+export function loadCities(world: CountryCatalog, countryId: CountryId): Promise<CityPackV1> {
   if (!world.byId.has(countryId)) return Promise.reject(new Error('Land fehlt im Ortskatalog.'))
   const existing = cityRequests.get(countryId)
   if (existing) return existing

@@ -18,7 +18,7 @@ export function useJournal(enabled: boolean, validation: Validation | undefined)
   const refreshCurrent = useRef<(() => Promise<void>) | undefined>(undefined)
 
   function accept(value: StoredStateV1) {
-    if (!last.current || last.current.revision <= value.revision) {
+    if (!last.current || last.current.revision < value.revision) {
       last.current = value
       setSnapshot(value)
     }
@@ -36,22 +36,39 @@ export function useJournal(enabled: boolean, validation: Validation | undefined)
     if (!enabled || !validation) return
     let disposed = false
     let store: JournalStore | undefined
-    const refresh = async () => {
-      if (!store || disposed) return
-      try {
-        const value = await store.read()
-        if (disposed) return
-        accept(value)
-        readIssue.current = undefined
-        setIssue(undefined)
-      } catch (error) {
-        if (!disposed) showIssue(error)
+    let reading: Promise<void> | undefined
+    let refreshAgain = false
+    const refresh = () => {
+      if (!store || disposed) return Promise.resolve()
+      if (reading) {
+        refreshAgain = true
+        return reading
       }
+      const connection = store
+      reading = (async () => {
+        do {
+          refreshAgain = false
+          try {
+            const value = await connection.read()
+            if (disposed) return
+            accept(value)
+            if (readIssue.current) {
+              readIssue.current = undefined
+              setIssue(undefined)
+            }
+          } catch (error) {
+            if (!disposed) showIssue(error)
+          }
+        } while (refreshAgain && !disposed)
+      })().finally(() => { reading = undefined })
+      return reading
     }
     refreshCurrent.current = refresh
     const focus = () => { void refresh() }
     window.addEventListener('focus', focus)
-    void openJournal(validation, focus).then(connection => {
+    void openJournal(validation, revision => {
+      if (!last.current || readIssue.current || revision > last.current.revision) void refresh()
+    }).then(connection => {
       if (disposed) {
         connection.close()
         return

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { formatDate } from '../domain/journal'
 import { journalError, RevisionConflict } from '../data/storage'
@@ -11,8 +11,9 @@ interface VisitEditorProps {
   revision: number
   onSave: (entry: VisitInput, revision: number) => Promise<void>
   onCancel: () => void
+  onDraftChange: (dirty: boolean, busy: boolean) => void
 }
-export function VisitEditor({ initial, revision, onSave, onCancel }: VisitEditorProps) {
+export function VisitEditor({ initial, revision, onSave, onCancel, onDraftChange }: VisitEditorProps) {
   const id = useId()
   const heading = useRef<HTMLHeadingElement>(null)
   const [expected, setExpected] = useState(revision)
@@ -26,7 +27,15 @@ export function VisitEditor({ initial, revision, onSave, onCancel }: VisitEditor
   const [status, setStatus] = useState<{ message: string; conflict?: boolean }>()
   const [copyFallback, setCopyFallback] = useState(false)
 
-  useEffect(() => { heading.current?.focus() }, [])
+  const dirty = precision !== (initial?.date.precision ?? 'day') || year !== String(initial?.date.year ?? '')
+    || (precision !== 'year' && month !== String(initial?.date.precision !== 'year' && initial?.date.month || ''))
+    || (precision === 'day' && day !== String(initial?.date.precision === 'day' && initial.date.day || ''))
+    || note !== (initial?.note ?? '') || link !== (initial?.link ?? '')
+  useLayoutEffect(() => {
+    heading.current?.focus()
+    return () => { onDraftChange(false, false) }
+  }, [onDraftChange])
+  useLayoutEffect(() => { onDraftChange(dirty, busy) }, [dirty, busy, onDraftChange])
   const date = precision === 'year' ? { precision, year: Number(year) }
     : precision === 'month' ? { precision, year: Number(year), month: Number(month) }
       : { precision, year: Number(year), month: Number(month), day: Number(day) }
@@ -84,7 +93,7 @@ export function VisitEditor({ initial, revision, onSave, onCancel }: VisitEditor
       {status?.conflict && <button type="button" className="secondary" onClick={() => { setExpected(revision); setStatus(undefined) }}>
         Aktuelle Revision übernehmen, Entwurf behalten
       </button>}
-      <div className="actions">
+      <div className="actions editor-actions">
         <button type="submit" className="primary" disabled={busy}>{busy ? 'Speichert …' : 'Besuch speichern'}</button>
         <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Abbrechen</button>
         {status && <button type="button" className="secondary" onClick={() => { void copy() }}>Entwurf kopieren</button>}

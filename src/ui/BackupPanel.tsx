@@ -1,10 +1,10 @@
-import { useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { compareBackup, makeBackup, readBackup } from '../data/backup'
 import type { FieldDifference, ImportMode } from '../data/backup'
 import { journalError } from '../data/storage'
 import type { Commit } from '../data/useJournal'
 import { formatDate } from '../domain/journal'
-import type { BackupV1, Coordinates, StoredStateV1, VisitDate } from '../domain/types'
+import type { BackupV1, Coordinates, StoredStateV1, Theme, VisitDate } from '../domain/types'
 import type { Validation } from '../domain/validation'
 import { Dialog } from './Dialog'
 import { downloadJson } from './files'
@@ -40,8 +40,10 @@ interface Props {
   validation: Validation
   commit: Commit
   onClose: () => void
+  theme: Theme
+  onThemeChange: (theme: Theme) => void
 }
-export function BackupPanel({ snapshot, validation, commit, onClose }: Props) {
+export function BackupPanel({ snapshot, validation, commit, onClose, theme, onThemeChange }: Props) {
   const [mode, setMode] = useState<ImportMode>('merge')
   const [staged, setStaged] = useState<{ file: BackupV1; base: StoredStateV1 }>()
   const [confirmed, setConfirmed] = useState(false)
@@ -51,12 +53,16 @@ export function BackupPanel({ snapshot, validation, commit, onClose }: Props) {
   const [status, setStatus] = useState('')
   const [visibleChanges, setVisibleChanges] = useState(25)
   const sequence = useRef(0)
-  const comparison = useMemo(() => staged && compareBackup(staged.base.state, staged.file.state, mode, validation), [staged, mode, validation])
+  const resultStatus = useRef<HTMLParagraphElement>(null)
+  useLayoutEffect(() => { if (status) resultStatus.current?.focus() }, [status])
+  const comparison = useMemo(() => staged && compareBackup(
+    { ...staged.base.state, theme }, staged.file.state, mode, validation,
+  ), [staged, mode, theme, validation])
   const stale = !!staged && staged.base.revision !== snapshot?.revision
 
   function exportCurrent() {
     if (!snapshot) return
-    const { filename, text } = makeBackup(snapshot.state)
+    const { filename, text } = makeBackup({ ...snapshot.state, theme })
     downloadJson(filename, text)
   }
 
@@ -87,7 +93,8 @@ export function BackupPanel({ snapshot, validation, commit, onClose }: Props) {
     setBusy(true)
     setError('')
     try {
-      await commit(() => next, staged.base.revision)
+      await commit(current => mode === 'replace' ? next : { ...next, theme: current.theme }, staged.base.revision)
+      if (mode === 'replace') onThemeChange(next.theme)
       setStaged(undefined)
       setStatus('Datensicherung übernommen.')
     } catch (error) {
@@ -98,7 +105,7 @@ export function BackupPanel({ snapshot, validation, commit, onClose }: Props) {
     }
   }
 
-  return <Dialog title="Datensicherung" onClose={() => { if (!busy) onClose() }}>
+  return <Dialog title="Datensicherung" onClose={onClose} locked={busy}>
     <div className="dialog-card">
       <h3>Reisebuch sichern</h3>
       <p>Speichert alle besuchten Länder, Städte und Tagebucheinträge lokal als JSON-Datei.</p>
@@ -115,7 +122,7 @@ export function BackupPanel({ snapshot, validation, commit, onClose }: Props) {
         }} />
       {loading && <p role="status" className="muted">Backup wird geprüft …</p>}
       {error && <p role="alert" className="form-error">{error}</p>}
-      {status && <p role="status" className="status-banner">{status}</p>}
+      {status && <p ref={resultStatus} tabIndex={-1} role="status" className="status-banner">{status}</p>}
       {staged && comparison && <>
         <fieldset disabled={busy} className="import-modes">
           <legend>Importmodus</legend>

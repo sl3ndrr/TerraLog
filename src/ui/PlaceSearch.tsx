@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
+import { usePresence } from './presence'
 
 export interface SearchOption<T> {
   key: string
@@ -23,10 +24,15 @@ export function PlaceSearch<T>({ label, placeholder, options, onSelect, empty }:
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [cursor, setCursor] = useState(0)
+  const popup = useRef<HTMLDivElement>(null)
+  const index = useMemo(() => options.map(option => ({
+    option, searchable: normalize([option.name, option.terms, option.context].filter(Boolean).join(' ')),
+  })), [options])
   const results = useMemo(() => {
     const token = normalize(query)
-    return options.filter(option => normalize([option.name, option.terms, option.context].filter(Boolean).join(' ')).includes(token))
-  }, [query, options])
+    return token ? index.filter(entry => entry.searchable.includes(token)).map(entry => entry.option) : options.slice(0, 8)
+  }, [query, index, options])
+  const presence = usePresence(open ? results : undefined, popup)
   const active = results[Math.min(cursor, results.length - 1)]
 
   useEffect(() => {
@@ -41,6 +47,7 @@ export function PlaceSearch<T>({ label, placeholder, options, onSelect, empty }:
   }
 
   function keyboard(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return
     if (event.key === 'Escape' && open) {
       event.preventDefault()
       event.stopPropagation()
@@ -70,7 +77,8 @@ export function PlaceSearch<T>({ label, placeholder, options, onSelect, empty }:
           <line x1="20" y1="20" x2="16.2" y2="16.2" />
         </svg>
         <input ref={inputRef} id={id} type="search" role="combobox" autoComplete="off" autoCorrect="off" spellCheck={false}
-          placeholder={placeholder} value={query} aria-expanded={open} aria-controls={id + '-options'} aria-autocomplete="list"
+          placeholder={placeholder} value={query} aria-expanded={open}
+          aria-controls={presence.value ? id + '-options' : undefined} aria-autocomplete="list"
           aria-activedescendant={open && active ? id + active.key : undefined}
           onFocus={() => { if (query) setOpen(true) }} onClick={() => setOpen(true)} onBlur={() => setOpen(false)}
           onChange={event => { setQuery(event.target.value); setCursor(0); setOpen(true) }} onKeyDown={keyboard} />
@@ -78,9 +86,10 @@ export function PlaceSearch<T>({ label, placeholder, options, onSelect, empty }:
           onMouseDown={event => event.preventDefault()}
           onClick={() => { setQuery(''); setCursor(0); setOpen(true); inputRef.current?.focus() }}>×</button>}
       </div>
-      <div className="search-results" hidden={!open}>
+      {presence.value && <div ref={popup} className="search-results motion-panel" inert={presence.closing}
+        data-state={presence.closing ? 'closing' : 'open'}>
         <ul id={id + '-options'} role="listbox" aria-label={label}>
-          {open && results.map(option => (
+          {presence.value.map(option => (
             <li key={option.key} id={id + option.key} role="option" aria-selected={option.key === active?.key}
               onMouseDown={event => event.preventDefault()} onClick={() => choose(option)}>
               <span>{option.name}</span>{option.context && <small>{option.context}</small>}
@@ -88,7 +97,7 @@ export function PlaceSearch<T>({ label, placeholder, options, onSelect, empty }:
           ))}
         </ul>
         {open && !results.length && <p role="status">{empty}</p>}
-      </div>
+      </div>}
     </div>
   )
 }
