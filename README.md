@@ -4,7 +4,7 @@ TerraLog ist ein Reisebuch mit interaktiver Weltkarte. Reiseeinträge werden lok
 
 ## Lokal starten
 
-Node.js ab 24.19 innerhalb der 24er-Reihe verwenden.
+Node.js ab 24.24.0 innerhalb der 24er-LTS-Reihe verwenden.
 
 ```sh
 npm ci
