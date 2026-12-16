@@ -30,10 +30,16 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Set up npm
+        run: npm install --global "$(node -p "require('./package.json').packageManager")"
       - name: Install locked dependencies
-        run: npm ci
+        run: npm ci --engine-strict --strict-peer-deps
       - name: Run unit tests
         run: npm test
+      - name: Verify the checked-in map data can be regenerated
+        run: |
+          npm run data:prepare
+          git diff --exit-code -- public/data/v1
       - name: Build and verify assets
         run: npm run build
       - name: Install Playwright browsers and system dependencies

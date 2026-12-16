@@ -14,11 +14,11 @@ TerraLog startet auf der Weltkarte. Ein Klick auf ein Land öffnet dessen Detail
 
 | Bereich | Verbindliche Entscheidung |
 |---|---|
-| Build | Node 24 LTS, npm, Vite 8, `@vitejs/plugin-react` 6, React und React DOM 19, TypeScript 5.9 im Strict-Modus. Sol pinnt kompatible Patchstände und checkt das npm-Lockfile ein. CI verwendet `npm ci`. [Vite 8](https://v8.vite.dev/blog/announcing-vite8) |
+| Build | Node 26 LTS, npm 12, Vite 8, `@vitejs/plugin-react` 6, React und React DOM 19, TypeScript 7 im Strict-Modus. Sol pinnt kompatible Patchstände und checkt das npm-Lockfile ein. CI verwendet `npm ci`. [Vite 8](https://v8.vite.dev/blog/announcing-vite8) |
 | Oberfläche | Deutschsprachige SPA, funktionale React-Komponenten, native Formulare und CSS mit Custom Properties, Systemschrift. React verwaltet Auswahl und fachliche Aktionen. Das DOM der Karte bleibt während einer Geste stabil. |
 | Karte | SVG mit `d3-geo` 3 (Equal Earth), `topojson-client` 3, `d3-selection` 3, `d3-zoom` 3 und `d3-transition` 3. Projektion, Pfade und Markerkoordinaten bei Geometrie- oder Größenwechsel berechnen. Pan/Zoom transformiert nur die gemeinsame SVG-Gruppe. [D3-Projektionen](https://d3js.org/d3-geo) |
 | Daten und Austausch | IndexedDB über `idb` 8, Zod 4 für Laufzeitvalidierung. Browser-APIs für UTF-8, Gzip-Streams, Base64url, Datei-Download und Clipboard. Dieselbe Prüfung gilt für Datei, lokalen Datenstand und die jeweiligen Share-Typen. [idb](https://github.com/jakearchibald/idb) · [Compression Streams](https://developer.mozilla.org/en-US/docs/Web/API/Compression_Streams_API) |
-| Datenaufbereitung und Tests | `mapshaper` für gemeinsame Polygonkanten und TopoJSON, `fflate` zum Entpacken der Quelldaten, beide nur als Entwicklungsabhängigkeiten. Vitest 4.1 oder neuer innerhalb 4.x, `fake-indexeddb` und `@playwright/test` 1.x. Typdeklarationen für React, React DOM, Node, die vier D3-Module, GeoJSON, TopoJSON Client und Specification als Dev-Abhängigkeiten. [Vitest und Vite 8](https://vitest.dev/blog/vitest-4-1) |
+| Datenaufbereitung und Tests | `mapshaper` für gemeinsame Polygonkanten und TopoJSON, `fflate` zum Entpacken der Quelldaten, beide nur als Entwicklungsabhängigkeiten. Vitest 5, `fake-indexeddb` und `@playwright/test` 1.x. Typdeklarationen für React, React DOM, Node, die vier D3-Module, GeoJSON, TopoJSON Client und Specification als Dev-Abhängigkeiten. [Vitest 5.1.2](https://github.com/vitest-dev/vitest/releases/tag/v5.1.2) |
 
 **Weltkatalog und Zählweise.** V1 führt die 249 zugewiesenen ISO-3166-1-Alpha-2-Codes und zusätzlich `XK` für Kosovo. Alle 250 Ziele sind suchbar, markierbar, teilbar und tagebuchfähig. Der Weltfortschritt zählt 195 Staaten, nämlich 193 UN-Mitglieder sowie den Heiligen Stuhl (`VA`) und Palästina (`PS`). Taiwan, Kosovo und Gebiete sind als weitere Reiseziele auswählbar. Für die Kontinente gilt die feste Zuordnung aus dem Katalog auf Basis von GeoNames (`AF, AS, EU, NA, SA, OC, AN`), genau ein Kontinent je Ziel. Die Kontinentanzeige verwendet dieselbe 195er-Menge, bei Nenner null erscheint „keine gezählten Staaten“. Landnamen auf Deutsch, Zuordnungen und Fokuskoordinaten werden mit dem Katalog versioniert. [ISO 3166](https://www.iso.org/standard/72482.html) · [UN-Mitglieder und Beobachterstaaten](https://www.un.org/tr/node/44724) · [GeoNames](https://www.geonames.org/export/)
 
@@ -188,7 +188,7 @@ Alle Pfade beginnen im Repository-Root. `<CC>` steht für je eine konkrete Datei
 |---|---|
 | `IMPLEMENTATION_PLAN.md` | Enthält den Architekturvertrag und die Abnahme für Sol. |
 | `.gitignore` | Schließt installierte Pakete, Build-Ausgaben und lokale Testartefakte von Git aus. |
-| `.nvmrc` | Hält die in Entwicklung und CI verwendete Node-24-Patchversion fest. |
+| `.nvmrc` | Hält die in Entwicklung und CI verwendete Node-26-Patchversion fest. |
 | `package.json` | Definiert Abhängigkeiten und die Befehle für Entwicklung, Datenerzeugung, Tests, Build und Vorschau. |
 | `package-lock.json` | Fixiert die vollständige npm-Auflösung für reproduzierbare Installationen. |
 | `tsconfig.json` | Aktiviert strikte Typprüfung, DOM- und Vite-Typen, React-JSX und die Prüfung ohne Ausgabe. |

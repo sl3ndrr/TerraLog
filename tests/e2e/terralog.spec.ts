@@ -330,7 +330,7 @@ test('fällt bei gesperrtem localStorage auf das Systemtheme zurück und schalte
   await expect(theme).toHaveAttribute('aria-checked', 'true')
 })
 
-test('migriert ein altes IndexedDB-Theme einmalig und ändert beim Umschalten keine Journalrevision', async ({ page }) => {
+test('migriert ein altes IndexedDB-Theme und erhält die gespeicherte Reise beim Weiterschreiben', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('./')
   await page.getByRole('button', { name: 'Backup', exact: true }).click()
@@ -344,7 +344,17 @@ test('migriert ein altes IndexedDB-Theme einmalig und ändert beim Umschalten ke
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction('snapshots', 'readwrite')
       transaction.objectStore('snapshots').put({
-        revision: 7, state: { version: 1, theme: 'dark', countries: [], cities: [], visits: [] },
+        revision: 7,
+        state: {
+          version: 1, theme: 'dark', countries: [], cities: [],
+          visits: [{
+            id: '00000000-0000-4000-8000-000000000001',
+            target: { kind: 'country', countryId: 'JP' },
+            date: { precision: 'month', year: 2023, month: 4 },
+            note: 'Kirschblüte im April',
+            link: null,
+          }],
+        },
       }, 'current')
       transaction.oncomplete = () => resolve()
       transaction.onabort = () => reject(transaction.error)
@@ -357,9 +367,11 @@ test('migriert ein altes IndexedDB-Theme einmalig und ändert beim Umschalten ke
   await expect(theme).toHaveAttribute('aria-checked', 'true')
   await theme.click()
   await expect(theme).toHaveAttribute('aria-checked', 'false')
+  await land(page, 'Japan')
+  await expect(page.getByText('Kirschblüte im April', { exact: true })).toBeVisible()
   await land(page, 'Frankreich')
   await page.getByRole('button', { name: 'Land als besucht markieren' }).click()
-  await expect(page.getByTestId('world-count')).toHaveText('1 / 195')
+  await expect(page.getByTestId('world-count')).toHaveText('2 / 195')
   expect(await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const open = indexedDB.open('TerraLog:journal', 1)
@@ -376,6 +388,8 @@ test('migriert ein altes IndexedDB-Theme einmalig und ändert beim Umschalten ke
   })).toBe(8)
   await page.reload()
   await expect(theme).toHaveAttribute('aria-checked', 'false')
+  await land(page, 'Japan')
+  await expect(page.getByText('Kirschblüte im April', { exact: true })).toBeVisible()
 })
 
 test('erreicht und öffnet einen Kartenort mit der Tastatur', async ({ page }) => {
